@@ -202,8 +202,8 @@ class ExpenseTrackerView:
     def clear_entries(self):
         self.amount_entry.delete(0, tk.END)
         self.category_var.set('')
-        self.date_entry.delete(0, tk.END)
-        self.description_entry.delete(0, tk.END)
+        self.date_entry.set_date(datetime.today())  # reset to today instead of leaving it empty
+        self.description_entry.delete("1.0", tk.END)  # Text widget uses line.column indexes
 
     def clear_tree(self):
         for item in self.tree.get_children():
@@ -281,7 +281,8 @@ class ExpenseTrackerView:
 
         try:
             # Validate inputs
-            if not (amount and category and date and description):
+            # Description is optional; amount, category and date are required
+            if not (amount and category and date):
                 raise ValueError("All fields except description are required.")
 
             amount = float(amount)  # Convert amount to float

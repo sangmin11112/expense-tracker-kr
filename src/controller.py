@@ -23,12 +23,13 @@ class ExpenseTrackerController:
         - ValueError: If date format is not valid.
         """
         if not date_str:
-            return datetime.today().date().strftime("%m/%d/%Y")  # Default to today's date if empty
+            return datetime.today().date().strftime("%Y-%m-%d")  # Default to today's date if empty
 
+        # The GUI and the stored data both use YYYY-MM-DD, so validate that format
         try:
-            return datetime.strptime(date_str, '%m/%d/%Y').date().strftime("%m/%d/%Y")
+            return datetime.strptime(date_str, '%Y-%m-%d').date().strftime("%Y-%m-%d")
         except ValueError:
-            raise ValueError("Date format is not valid. It should be in YYYY/MM/DD format.")
+            raise ValueError("Date format is not valid. It should be in YYYY-MM-DD format.")
 
     def add_expense(self, amount, category, date_str, description):
         """
