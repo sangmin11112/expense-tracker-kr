@@ -1,417 +1,401 @@
+"""Main window of the 자취생 가계부 app.
+
+The original project used a single window with ttk tabs. This version rebuilds the
+interface with customtkinter: a left sidebar for navigation, a home dashboard with
+summary cards, and one page per feature. The data layer (controller/data) is reused.
+"""
+import sys
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-from preferences import Preferences
-from controller import ExpenseTrackerController
-from datetime import datetime
-from tkcalendar import Calendar, DateEntry
+from datetime import datetime, date, timedelta
+
+import customtkinter as ctk
 import pandas as pd
-import matplotlib.pyplot as plt
-from ttkthemes import ThemedStyle
-import sv_ttk
+from tkcalendar import DateEntry
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+
+from preferences import Preferences
 from locale_kr import format_won, parse_amount
+
+# ---------- look and feel ----------
+ctk.set_appearance_mode("light")
+
+if sys.platform == "darwin":
+    FONT_FAMILY = "Apple SD Gothic Neo"
+elif sys.platform.startswith("win"):
+    FONT_FAMILY = "Malgun Gothic"
+else:
+    FONT_FAMILY = "Noto Sans CJK KR"
+
+COLOR = {
+    "bg": "#F5F6F8",          # window background
+    "card": "#FFFFFF",        # cards and sidebar
+    "border": "#E3E6EB",
+    "text": "#1F2328",
+    "muted": "#6B7280",
+    "accent": "#3366E0",      # buttons, selected menu
+    "accent_hover": "#2852B8",
+    "accent_soft": "#E8EFFD",
+    "expense": "#E5484D",
+    "income": "#2F9E6B",
+}
+
+PAGES = [("home", "홈"), ("expense", "지출"), ("income", "수입"),
+         ("report", "리포트"), ("settings", "설정")]
+
+PERIODS = ["전체 기간", "이번 달", "지난달", "최근 3개월"]
+
+
+def font(size=14, weight="normal"):
+    return ctk.CTkFont(family=FONT_FAMILY, size=size, weight=weight)
+
+
+def month_range(offset=0):
+    """First and last day of the month `offset` months from now (0 = this month)."""
+    today = date.today()
+    year, month = today.year, today.month + offset
+    while month <= 0:
+        month += 12
+        year -= 1
+    first = date(year, month, 1)
+    next_first = date(year + (month == 12), month % 12 + 1, 1)
+    return first, next_first - timedelta(days=1)
+
 
 class ExpenseTrackerView:
     def __init__(self, root, controller):
         self.root = root
-        self.root.title("자취생 가계부")
         self.controller = controller
+        self.root.title("자취생 가계부")
+        self.root.geometry("1040x680")
+        self.root.minsize(900, 600)
+        self.root.configure(fg_color=COLOR["bg"])
+        self.root.grid_columnconfigure(1, weight=1)
+        self.root.grid_rowconfigure(0, weight=1)
 
-        self.style = ThemedStyle(self.root)
-        sv_ttk.set_theme("dark")  # Apply "dark" theme from sv_ttk
+        self.setup_table_style()
+        self.setup_sidebar()
 
-        # Continue with your existing setup
-        self.setup_tabs()
-        self.setup_export_buttons()
-        self.setup_settings_tab()
+        self.pages = {}
+        for key, _ in PAGES:
+            page = ctk.CTkFrame(self.root, fg_color=COLOR["bg"], corner_radius=0)
+            page.grid_columnconfigure(0, weight=1)
+            self.pages[key] = page
 
+        self.setup_home_page(self.pages["home"])
+        self.setup_expense_page(self.pages["expense"])
+        self.setup_income_page(self.pages["income"])
+        self.setup_report_page(self.pages["report"])
+        self.setup_settings_page(self.pages["settings"])
+
+        # kept from the original code: keeps its own cached category list
         self.preferences = Preferences(self.root, self.controller, self.update_categories)
-        self.load_categories()
 
-    def setup_tabs(self):
-        self.tabs = ttk.Notebook(self.root)
-        self.tabs.grid(row=0, column=0, sticky=(tk.W, tk.E))
+        self.show_page("home")
 
-        tab_names = ["지출 입력", "지출 내역", "수입", "검색", "리포트"]
-        tab_frames = [ttk.Frame(self.tabs) for _ in range(len(tab_names))]
-        for frame, name in zip(tab_frames, tab_names):
-            self.tabs.add(frame, text=name)
+    # ================================================================ layout
+    def setup_table_style(self):
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("Treeview", background=COLOR["card"], fieldbackground=COLOR["card"],
+                        foreground=COLOR["text"], rowheight=32, borderwidth=0,
+                        font=(FONT_FAMILY, 13))
+        style.configure("Treeview.Heading", background=COLOR["bg"], foreground=COLOR["muted"],
+                        relief="flat", font=(FONT_FAMILY, 12, "bold"), padding=(8, 6))
+        style.map("Treeview", background=[("selected", COLOR["accent_soft"])],
+                  foreground=[("selected", COLOR["text"])])
+        style.map("Treeview.Heading", background=[("active", COLOR["border"])])
+        style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # no grey outer border
+        # tkcalendar's DateEntry is a ttk widget: match it to the light theme
+        style.configure("DateEntry", fieldbackground=COLOR["card"], background=COLOR["bg"],
+                        foreground=COLOR["text"], arrowcolor=COLOR["muted"], bordercolor=COLOR["border"],
+                        lightcolor=COLOR["card"], darkcolor=COLOR["card"], padding=6, arrowsize=14)
 
-        self.setup_add_expense_form(tab_frames[0])
-        self.setup_income_tab(tab_frames[2])  # before the expense table, which refreshes the summary
-        self.setup_expense_table(tab_frames[1])
-        self.setup_filter_form(tab_frames[3])
-        self.setup_report_form(tab_frames[4])
+    def setup_sidebar(self):
+        sidebar = ctk.CTkFrame(self.root, width=190, corner_radius=0, fg_color=COLOR["card"],
+                               border_width=0)
+        sidebar.grid(row=0, column=0, sticky="nsw")
+        sidebar.grid_propagate(False)
 
-    # ---------- income tab (new) ----------
-    INCOME_SOURCES = ["용돈", "아르바이트", "장학금", "기타"]
+        ctk.CTkLabel(sidebar, text="자취생 가계부", font=font(20, "bold"),
+                     text_color=COLOR["text"]).pack(anchor="w", padx=22, pady=(28, 4))
+        ctk.CTkLabel(sidebar, text="이번 달도 알뜰하게", font=font(12),
+                     text_color=COLOR["muted"]).pack(anchor="w", padx=22, pady=(0, 24))
 
-    def setup_income_tab(self, frame):
-        # This month's summary: income, expense, balance
-        self.summary_label = ttk.Label(frame, text="", font=("", 13, "bold"))
-        self.summary_label.grid(row=0, column=0, columnspan=4, sticky=tk.W, padx=10, pady=(10, 5))
+        self.nav_buttons = {}
+        for key, label in PAGES:
+            button = ctk.CTkButton(sidebar, text=label, anchor="w", height=40, corner_radius=10,
+                                   font=font(15), fg_color="transparent",
+                                   text_color=COLOR["muted"], hover_color=COLOR["bg"],
+                                   command=lambda k=key: self.show_page(k))
+            button.pack(fill="x", padx=12, pady=2)
+            self.nav_buttons[key] = button
 
-        ttk.Label(frame, text="금액(원):").grid(row=1, column=0, sticky=tk.W, padx=10, pady=5)
-        self.income_amount_entry = ttk.Entry(frame, width=16)
-        self.income_amount_entry.grid(row=1, column=1, sticky=tk.W, padx=10, pady=5)
+    def show_page(self, key):
+        for page in self.pages.values():
+            page.grid_forget()
+        self.pages[key].grid(row=0, column=1, sticky="nsew", padx=28, pady=24)
+        for k, button in self.nav_buttons.items():
+            selected = k == key
+            button.configure(fg_color=COLOR["accent_soft"] if selected else "transparent",
+                             text_color=COLOR["accent"] if selected else COLOR["muted"],
+                             font=font(15, "bold" if selected else "normal"))
+        self.refresh_all()
 
-        ttk.Label(frame, text="항목:").grid(row=1, column=2, sticky=tk.W, padx=10, pady=5)
-        # Combobox: pick a common source or type a new one
-        self.income_source = ttk.Combobox(frame, values=self.INCOME_SOURCES, width=12)
-        self.income_source.set(self.INCOME_SOURCES[0])
-        self.income_source.grid(row=1, column=3, sticky=tk.W, padx=10, pady=5)
+    def card(self, parent, **grid):
+        frame = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=14,
+                             border_width=1, border_color=COLOR["border"])
+        frame.grid(sticky="nsew", **grid)
+        return frame
 
-        ttk.Label(frame, text="날짜:").grid(row=2, column=0, sticky=tk.W, padx=10, pady=5)
-        self.income_date_entry = DateEntry(frame, width=12, locale='ko_KR', date_pattern='yyyy-mm-dd')
-        self.income_date_entry.grid(row=2, column=1, sticky=tk.W, padx=10, pady=5)
+    def page_title(self, parent, title, subtitle=""):
+        ctk.CTkLabel(parent, text=title, font=font(24, "bold"),
+                     text_color=COLOR["text"]).grid(row=0, column=0, sticky="w")
+        if subtitle:
+            ctk.CTkLabel(parent, text=subtitle, font=font(13),
+                         text_color=COLOR["muted"]).grid(row=1, column=0, sticky="w", pady=(0, 16))
 
-        ttk.Label(frame, text="메모:").grid(row=2, column=2, sticky=tk.W, padx=10, pady=5)
-        self.income_desc_entry = ttk.Entry(frame, width=16)
-        self.income_desc_entry.grid(row=2, column=3, sticky=tk.W, padx=10, pady=5)
+    def make_table(self, parent, columns, widths):
+        holder = ctk.CTkFrame(parent, fg_color=COLOR["card"])
+        tree = ttk.Treeview(holder, columns=columns, show="headings", selectmode="browse", height=8)
+        for col, width in zip(columns, widths):
+            tree.heading(col, text=col)
+            tree.column(col, width=width, minwidth=60,
+                        anchor="e" if col == "금액" else "w")
+        scroll = ctk.CTkScrollbar(holder, command=tree.yview)
+        tree.configure(yscrollcommand=scroll.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        return holder, tree
 
-        buttons = ttk.Frame(frame)
-        buttons.grid(row=3, column=0, columnspan=4, pady=5)
-        ttk.Button(buttons, text="수입 추가", command=self.add_income).grid(row=0, column=0, padx=5)
-        ttk.Button(buttons, text="선택 삭제", command=self.delete_selected_income).grid(row=0, column=1, padx=5)
+    def primary_button(self, parent, text, command, width=110):
+        return ctk.CTkButton(parent, text=text, command=command, width=width, height=36,
+                             corner_radius=10, font=font(14, "bold"),
+                             fg_color=COLOR["accent"], hover_color=COLOR["accent_hover"])
 
-        columns = ('금액', '항목', '날짜', '메모')
-        self.income_tree = ttk.Treeview(frame, columns=columns, show='headings', height=7)
-        for col in columns:
-            self.income_tree.heading(col, text=col)
-            self.income_tree.column(col, minwidth=0, width=110)
-        self.income_tree.grid(row=4, column=0, columnspan=4, sticky=(tk.W, tk.E), padx=10, pady=5)
+    def secondary_button(self, parent, text, command, width=90):
+        return ctk.CTkButton(parent, text=text, command=command, width=width, height=36,
+                             corner_radius=10, font=font(14), fg_color=COLOR["bg"],
+                             text_color=COLOR["text"], hover_color=COLOR["border"],
+                             border_width=1, border_color=COLOR["border"])
 
-        self.load_incomes()
+    def entry(self, parent, placeholder, width=140):
+        return ctk.CTkEntry(parent, placeholder_text=placeholder, width=width, height=36,
+                            corner_radius=10, font=font(14), border_color=COLOR["border"])
 
-    def refresh_summary(self):
+    def option(self, parent, values, width=130):
+        return ctk.CTkOptionMenu(parent, values=values, width=width, height=36, corner_radius=10,
+                                 font=font(14), dropdown_font=font(14),
+                                 fg_color=COLOR["bg"], button_color=COLOR["bg"],
+                                 button_hover_color=COLOR["border"], text_color=COLOR["text"])
+
+    def make_date_entry(self, parent):
+        return DateEntry(parent, width=11, locale="ko_KR", date_pattern="yyyy-mm-dd",
+                         font=(FONT_FAMILY, 13), background=COLOR["accent"],
+                         foreground="white", borderwidth=0)
+
+    # ================================================================ home
+    def setup_home_page(self, page):
+        self.home_title = ctk.CTkLabel(page, text="", font=font(24, "bold"), text_color=COLOR["text"])
+        self.home_title.grid(row=0, column=0, sticky="w")
+        ctk.CTkLabel(page, text=datetime.today().strftime("%Y년 %m월 %d일"), font=font(13),
+                     text_color=COLOR["muted"]).grid(row=1, column=0, sticky="w", pady=(0, 16))
+
+        cards = ctk.CTkFrame(page, fg_color="transparent")
+        cards.grid(row=2, column=0, sticky="ew")
+        cards.grid_columnconfigure((0, 1, 2), weight=1, uniform="card")
+        self.summary_values = {}
+        for col, (key, label, color) in enumerate([("income", "이번 달 수입", COLOR["income"]),
+                                                    ("expense", "이번 달 지출", COLOR["expense"]),
+                                                    ("balance", "남은 돈", COLOR["text"])]):
+            box = self.card(cards, row=0, column=col, padx=(0 if col == 0 else 8, 0))
+            ctk.CTkLabel(box, text=label, font=font(13), text_color=COLOR["muted"]).pack(
+                anchor="w", padx=20, pady=(18, 2))
+            value = ctk.CTkLabel(box, text="0원", font=font(26, "bold"), text_color=color)
+            value.pack(anchor="w", padx=20, pady=(0, 18))
+            self.summary_values[key] = value
+
+        lower = ctk.CTkFrame(page, fg_color="transparent")
+        lower.grid(row=3, column=0, sticky="nsew", pady=(16, 0))
+        lower.grid_columnconfigure((0, 1), weight=1, uniform="lower")
+        page.grid_rowconfigure(3, weight=1)
+
+        # this month's spending by category
+        self.category_box = self.card(lower, row=0, column=0, padx=(0, 8))
+        # most recent expenses
+        recent = self.card(lower, row=0, column=1, padx=(8, 0))
+        header = ctk.CTkFrame(recent, fg_color="transparent")
+        header.pack(fill="x", padx=20, pady=(16, 6))
+        ctk.CTkLabel(header, text="최근 지출", font=font(16, "bold"),
+                     text_color=COLOR["text"]).pack(side="left")
+        ctk.CTkButton(header, text="+ 지출 추가", width=90, height=30, corner_radius=8,
+                      font=font(13, "bold"), fg_color=COLOR["accent"],
+                      hover_color=COLOR["accent_hover"],
+                      command=lambda: self.show_page("expense")).pack(side="right")
+        self.recent_list = ctk.CTkFrame(recent, fg_color="transparent")
+        self.recent_list.pack(fill="both", expand=True, padx=20, pady=(0, 14))
+
+    def refresh_home(self):
         income, expense, balance = self.controller.get_month_summary()
-        month = datetime.today().month
-        self.summary_label.config(
-            text=f"{month}월  수입 {format_won(income)}  ·  지출 {format_won(expense)}  ·  잔액 {format_won(balance)}")
+        self.home_title.configure(text=f"{date.today().month}월 가계부")
+        self.summary_values["income"].configure(text=format_won(income))
+        self.summary_values["expense"].configure(text=format_won(expense))
+        self.summary_values["balance"].configure(
+            text=format_won(balance), text_color=COLOR["expense"] if balance < 0 else COLOR["text"])
 
-    def load_incomes(self):
-        for item in self.income_tree.get_children():
-            self.income_tree.delete(item)
-        for income_id, amount, source, date, description in self.controller.get_incomes():
-            self.income_tree.insert("", tk.END, iid=str(income_id),
-                                    values=(format_won(amount), source, date, description))
-        self.refresh_summary()
+        expenses = self.controller.get_expenses()  # (id, amount, category, date, description)
+        this_month = date.today().strftime("%Y-%m")
+        month_rows = [e for e in expenses if e[3].startswith(this_month)]
 
-    def add_income(self):
+        for widget in self.category_box.winfo_children():
+            widget.destroy()
+        ctk.CTkLabel(self.category_box, text="카테고리별 지출", font=font(16, "bold"),
+                     text_color=COLOR["text"]).pack(anchor="w", padx=20, pady=(16, 8))
+        totals = {}
+        for _, amount, category, _, _ in month_rows:
+            totals[category] = totals.get(category, 0) + amount
+        if not totals:
+            ctk.CTkLabel(self.category_box, text="이번 달 지출이 아직 없어요.", font=font(13),
+                         text_color=COLOR["muted"]).pack(anchor="w", padx=20)
+        total = sum(totals.values()) or 1
+        for category, amount in sorted(totals.items(), key=lambda kv: -kv[1])[:6]:
+            row = ctk.CTkFrame(self.category_box, fg_color="transparent")
+            row.pack(fill="x", padx=20, pady=4)
+            ctk.CTkLabel(row, text=category, font=font(13), text_color=COLOR["text"],
+                         width=70, anchor="w").pack(side="left")
+            bar = ctk.CTkProgressBar(row, height=10, corner_radius=5, progress_color=COLOR["accent"],
+                                     fg_color=COLOR["bg"])
+            bar.set(amount / total)
+            bar.pack(side="left", fill="x", expand=True, padx=8)
+            ctk.CTkLabel(row, text=format_won(amount), font=font(13), text_color=COLOR["muted"],
+                         width=90, anchor="e").pack(side="right")
+
+        for widget in self.recent_list.winfo_children():
+            widget.destroy()
+        recent = list(reversed(expenses))[:6]
+        if not recent:
+            ctk.CTkLabel(self.recent_list, text="기록된 지출이 없어요.", font=font(13),
+                         text_color=COLOR["muted"]).pack(anchor="w")
+        for _, amount, category, day, description in recent:
+            row = ctk.CTkFrame(self.recent_list, fg_color="transparent")
+            row.pack(fill="x", pady=5)
+            ctk.CTkLabel(row, text=category, font=font(14, "bold"),
+                         text_color=COLOR["text"]).pack(side="left")
+            ctk.CTkLabel(row, text=f"  {description or ''}", font=font(13),
+                         text_color=COLOR["muted"]).pack(side="left")
+            ctk.CTkLabel(row, text=f"-{format_won(amount)}", font=font(14, "bold"),
+                         text_color=COLOR["expense"]).pack(side="right")
+            ctk.CTkLabel(row, text=day[5:].replace("-", "/") + "   ", font=font(12),
+                         text_color=COLOR["muted"]).pack(side="right")
+
+    # ================================================================ expenses
+    def setup_expense_page(self, page):
+        self.page_title(page, "지출", "지출을 기록하고, 검색하고, 고칠 수 있어요.")
+
+        # --- add form ---
+        form = self.card(page, row=2, column=0)
+        inner = ctk.CTkFrame(form, fg_color="transparent")
+        inner.pack(fill="x", padx=18, pady=16)
+        self.amount_entry = self.entry(inner, "금액 (예: 8,500)", width=150)
+        self.amount_entry.grid(row=0, column=0, padx=(0, 8))
+        self.category_menu = self.option(inner, self.controller.get_categories() or [""])
+        self.category_menu.grid(row=0, column=1, padx=8)
+        self.date_entry = self.make_date_entry(inner)
+        self.date_entry.grid(row=0, column=2, padx=8)
+        self.description_entry = self.entry(inner, "메모 (선택)", width=200)
+        self.description_entry.grid(row=0, column=3, padx=8)
+        self.primary_button(inner, "지출 추가", self.add_expense).grid(row=0, column=4, padx=(8, 0))
+        self.amount_entry.bind("<Return>", lambda e: self.add_expense())
+
+        # --- filter bar ---
+        bar = ctk.CTkFrame(page, fg_color="transparent")
+        bar.grid(row=3, column=0, sticky="ew", pady=(18, 8))
+        ctk.CTkLabel(bar, text="검색", font=font(16, "bold"), text_color=COLOR["text"]).pack(side="left", padx=(0, 12))
+        self.filter_category = self.option(bar, ["전체"] + self.controller.get_categories(), width=120)
+        self.filter_category.pack(side="left", padx=4)
+        self.filter_period = self.option(bar, PERIODS, width=120)
+        self.filter_period.pack(side="left", padx=4)
+        self.min_amount_entry = self.entry(bar, "최소 금액", width=100)
+        self.min_amount_entry.pack(side="left", padx=4)
+        self.max_amount_entry = self.entry(bar, "최대 금액", width=100)
+        self.max_amount_entry.pack(side="left", padx=4)
+        self.primary_button(bar, "검색", self.filter_expenses, width=70).pack(side="left", padx=4)
+        self.secondary_button(bar, "초기화", self.reset_filter, width=70).pack(side="left", padx=4)
+
+        # --- table ---
+        table_card = self.card(page, row=4, column=0)
+        page.grid_rowconfigure(4, weight=1)
+        holder, self.tree = self.make_table(table_card, ("날짜", "카테고리", "금액", "메모"),
+                                            (120, 120, 130, 320))
+        holder.pack(fill="both", expand=True, padx=12, pady=(12, 6))
+        self.tree.bind("<Double-1>", lambda e: self.edit_selected_expense())
+
+        footer = ctk.CTkFrame(table_card, fg_color="transparent")
+        footer.pack(fill="x", padx=12, pady=(0, 12))
+        self.result_label = ctk.CTkLabel(footer, text="", font=font(13), text_color=COLOR["muted"])
+        self.result_label.pack(side="left", padx=6)
+        self.secondary_button(footer, "삭제", self.delete_selected_expense, width=70).pack(side="right", padx=4)
+        self.secondary_button(footer, "수정", self.edit_selected_expense, width=70).pack(side="right", padx=4)
+
+    def add_expense(self):
         try:
-            amount = parse_amount(self.income_amount_entry.get())
-            source = self.income_source.get().strip()
-            date = self.income_date_entry.get_date().strftime("%Y-%m-%d")
-            self.controller.add_income(amount, source, date, self.income_desc_entry.get().strip())
+            amount = parse_amount(self.amount_entry.get())
+            category = self.category_menu.get()
+            day = self.date_entry.get_date().strftime("%Y-%m-%d")
+            self.controller.add_expense(amount, category, day, self.description_entry.get().strip())
         except ValueError as e:
             messagebox.showerror("오류", str(e))
             return
-        self.income_amount_entry.delete(0, tk.END)
-        self.income_desc_entry.delete(0, tk.END)
-        self.load_incomes()
-
-    def delete_selected_income(self):
-        selection = self.income_tree.selection()
-        if not selection:
-            messagebox.showwarning("안내", "목록에서 수입을 먼저 선택하세요.")
-            return
-        if messagebox.askyesno("삭제 확인", "선택한 수입을 삭제할까요?"):
-            self.controller.delete_income(int(selection[0]))
-            self.load_incomes()
-
-    def setup_add_expense_form(self, frame):
-        field_width = 16  # Width for all fields (Amount, Category, Date)
-
-        ttk.Label(frame, text="금액(원):").grid(row=0, column=0, sticky=tk.W, padx=10, pady=5)
-        self.amount_entry = ttk.Entry(frame, width=field_width)
-        self.amount_entry.grid(row=0, column=1, sticky=tk.W, padx=10, pady=5)
-
-        ttk.Label(frame, text="카테고리:").grid(row=1, column=0, sticky=tk.W, padx=10, pady=5)
-        self.category_var = tk.StringVar()
-        categories = self.controller.get_categories()
-        # Pre-select the first category so the user does not start with an empty choice
-        self.category_menu = ttk.OptionMenu(frame, self.category_var, categories[0] if categories else "", *categories)
-        self.category_menu.config(width=13)
-        self.category_menu.grid(row=1, column=1, sticky=tk.W, padx=10, pady=5)
-
-        ttk.Label(frame, text="날짜:").grid(row=2, column=0, sticky=tk.W, padx=10, pady=5)
-        self.date_entry = DateEntry(frame, width=12, background='darkblue',
-                                    foreground='white', borderwidth=2,
-                                    locale='ko_KR', date_pattern='yyyy-mm-dd')
-        self.date_entry.grid(row=2, column=1, sticky=tk.W, padx=10, pady=5)
-
-        ttk.Label(frame, text="메모:").grid(row=3, column=0, sticky=tk.W, padx=10, pady=10)
-        # tk.Text is not styled by the dark theme, so give it visible colors explicitly
-        self.description_entry = tk.Text(frame, width=18, height=2, bg="#2b2b2b", fg="white",
-                                         insertbackground="white", relief=tk.FLAT,
-                                         highlightthickness=1, highlightbackground="#555555")
-        self.description_entry.grid(row=3, column=1, sticky=tk.W, padx=10, pady=10)
-
-        self.add_button = ttk.Button(frame, text="지출 추가", command=self.add_expense)
-        self.add_button.grid(row=4, columnspan=2, pady=10)
-
-    def setup_expense_table(self, frame):
-        columns = ('금액', '카테고리', '날짜', '메모')
-        self.tree = ttk.Treeview(frame, columns=columns, show='headings')
-
-        for col in columns:
-            self.tree.heading(col, text=col)
-            self.tree.column(col, minwidth=0, width=100)
-
-        self.tree.grid(row=0, column=0, sticky=(tk.W, tk.E))
-        frame.columnconfigure(0, weight=1)
-        self.tree.bind("<Double-1>", lambda event: self.edit_selected_expense())  # double-click to edit
-
-        button_frame = ttk.Frame(frame)
-        button_frame.grid(row=1, column=0, pady=10)
-        self.load_button = ttk.Button(button_frame, text="새로고침", command=self.load_expenses)
-        self.load_button.grid(row=0, column=0, padx=5)
-        self.edit_button = ttk.Button(button_frame, text="수정", command=self.edit_selected_expense)
-        self.edit_button.grid(row=0, column=1, padx=5)
-        self.delete_button = ttk.Button(button_frame, text="삭제", command=self.delete_selected_expense)
-        self.delete_button.grid(row=0, column=2, padx=5)
-        self.load_expenses()  # show the list right away instead of waiting for a click
-
-    def setup_filter_form(self, frame):
-        # Category filter
-        ttk.Label(frame, text="카테고리:").grid(row=0, column=0, sticky=tk.W)
-        self.filter_category_var = tk.StringVar(value="All")
-        # "All" must also be in the option list so it can be chosen again after picking a category
-        self.filter_category_menu = ttk.OptionMenu(frame, self.filter_category_var, "All", "All", *self.controller.get_categories())
-        self.filter_category_var.set("전체")
-        self.filter_category_menu['menu'].entryconfigure(0, label="전체", command=tk._setit(self.filter_category_var, "전체"))
-        self.filter_category_menu.grid(row=0, column=1, sticky=(tk.W, tk.E))
-
-        # Date range filter
-        ttk.Label(frame, text="기간:").grid(row=0, column=2, sticky=tk.W)
-        self.start_date_entry = DateEntry(frame, width=12, background='darkblue', foreground='white', borderwidth=2,
-                                          locale='ko_KR', date_pattern='yyyy-mm-dd')
-        self.start_date_entry.set_date(datetime.today().replace(day=1))  # default: first day of this month
-        self.start_date_entry.grid(row=0, column=3, sticky=(tk.W, tk.E))
-        self.end_date_entry = DateEntry(frame, width=12, background='darkblue', foreground='white', borderwidth=2,
-                                        locale='ko_KR', date_pattern='yyyy-mm-dd')
-        self.end_date_entry.grid(row=0, column=4, sticky=(tk.W, tk.E))
-
-        # Amount range filter
-        ttk.Label(frame, text="금액 범위(원):").grid(row=1, column=0, sticky=tk.W)
-        self.min_amount_entry = ttk.Entry(frame, width=10)
-        self.min_amount_entry.grid(row=1, column=1, sticky=(tk.W, tk.E))
-        self.max_amount_entry = ttk.Entry(frame, width=10)
-        self.max_amount_entry.grid(row=1, column=2, sticky=(tk.W, tk.E))
-
-        # Filter button
-        self.filter_button = ttk.Button(frame, text="검색", command=self.filter_expenses)
-        self.filter_button.grid(row=1, column=4, padx=10, pady=5, sticky=tk.W)
-
-        # Treeview for displaying filtered expenses
-        columns = ('금액', '카테고리', '날짜', '메모')
-        self.filtered_tree = ttk.Treeview(frame, columns=columns, show='headings')
-
-        for col in columns:
-            self.filtered_tree.heading(col, text=col)
-            self.filtered_tree.column(col, minwidth=0, width=100)
-
-        self.filtered_tree.grid(row=2, column=0, columnspan=5, sticky=(tk.W, tk.E))
-
-    def setup_report_form(self, frame):
-        self.report_frame = ttk.Frame(frame, padding="10")
-        self.report_frame.grid(row=4, column=0, sticky=(tk.W, tk.E))
-
-        self.pie_chart_button = ttk.Button(self.report_frame, text="카테고리별 지출", command=self.plot_expense_distribution)
-        self.pie_chart_button.grid(row=0, column=0, padx=10)
-
-        self.bar_chart_button = ttk.Button(self.report_frame, text="월별 지출", command=self.plot_monthly_expenses)
-        self.bar_chart_button.grid(row=0, column=1, padx=10)
-
-    def plot_expense_distribution(self):
-        try:
-            expenses = self.controller.get_expenses_charts()
-            df = pd.DataFrame(expenses, columns=['id', 'Amount', 'Category', 'Date', 'Description'])
-            category_expenses = df.groupby('Category')['Amount'].sum()
-
-            # Configure Matplotlib for dark theme (keep the Korean font after changing style)
-            font = plt.rcParams['font.family']
-            plt.style.use('bmh')
-            plt.rcParams['font.family'] = font
-
-            plt.figure(figsize=(8, 6))
-            plt.pie(category_expenses, labels=category_expenses.index, autopct='%1.1f%%', startangle=140)
-            plt.axis('equal')
-            plt.title('카테고리별 지출 비율')
-            plt.show()
-        except Exception as e:
-            messagebox.showerror("오류", f"그래프를 그리는 중 오류가 발생했습니다: {e}")
-
-    def plot_monthly_expenses(self):
-        try:
-            expenses = self.controller.get_expenses_charts()
-            df = pd.DataFrame(expenses, columns=['id', 'Amount', 'Category', 'Date', 'Description'])
-            df['Date'] = pd.to_datetime(df['Date'])
-            df['Month'] = df['Date'].dt.to_period('M')
-            monthly_expenses = df.groupby('Month')['Amount'].sum()
-
-            # Configure Matplotlib for dark theme (keep the Korean font after changing style)
-            font = plt.rcParams['font.family']
-            plt.style.use('bmh')
-            plt.rcParams['font.family'] = font
-
-            plt.figure(figsize=(10, 6))
-            plt.bar(monthly_expenses.index.astype(str), monthly_expenses.values)
-            plt.xlabel('월')
-            plt.ylabel('지출 합계(원)')
-            plt.title('월별 지출')
-            plt.xticks(rotation=45)
-            plt.tight_layout()
-            plt.show()
-        except Exception as e:
-            messagebox.showerror("오류", f"그래프를 그리는 중 오류가 발생했습니다: {e}")
-
-
-    def setup_settings_tab(self):
-        settings_frame = ttk.Frame(self.tabs)
-        self.tabs.add(settings_frame, text="설정")
-
-        ttk.Label(settings_frame, text="새 카테고리:").grid(row=0, column=0, sticky=tk.W)
-        self.new_category_entry = ttk.Entry(settings_frame, width=25)
-        self.new_category_entry.grid(row=0, column=1, sticky=(tk.W, tk.E))
-        self.add_category_button = ttk.Button(settings_frame, text="추가", command=self.add_new_category)
-        self.add_category_button.grid(row=0, column=2, padx=10)
-
-        self.category_listbox = tk.Listbox(settings_frame, selectmode=tk.SINGLE)
-        self.category_listbox.grid(row=1, column=0, columnspan=2, sticky=(tk.W, tk.E))
-
-        self.remove_category_button = ttk.Button(settings_frame, text="삭제", command=self.remove_category)
-        self.remove_category_button.grid(row=1, column=2, padx=10)
-
-    def update_category_menu(self, frame=None):
-        if frame is None:
-            frame = self.tabs.nametowidget(self.tabs.tabs()[0])
-        categories = self.controller.get_categories()
-        if hasattr(self, 'category_var'):
-            self.category_var.set(categories[0] if categories else "")
-            if hasattr(self, 'category_menu'):
-                self.category_menu['menu'].delete(0, 'end')
-                for category in categories:
-                    self.category_menu['menu'].add_command(label=category, command=tk._setit(self.category_var, category))
-            else:
-                self.category_menu = ttk.OptionMenu(frame, self.category_var, categories[0] if categories else "", *categories)
-                self.category_menu.grid(row=1, column=1, sticky=(tk.W, tk.E))
-
-
-    def update_categories(self):
-        self.update_category_menu(self.tabs.winfo_children()[0])
-        self.load_categories()
-
-    def clear_entries(self):
         self.amount_entry.delete(0, tk.END)
-        categories = self.controller.get_categories()
-        self.category_var.set(categories[0] if categories else '')
-        self.date_entry.set_date(datetime.today())  # reset to today instead of leaving it empty
-        self.description_entry.delete("1.0", tk.END)  # Text widget uses line.column indexes
+        self.description_entry.delete(0, tk.END)
+        self.root.focus()  # bring back the placeholders
+        self.refresh_all()
 
-    def clear_tree(self):
-        for item in self.tree.get_children():
-            self.tree.delete(item)
+    def current_filter(self):
+        period = self.filter_period.get()
+        start = end = ""
+        if period == "이번 달":
+            start, end = month_range(0)
+        elif period == "지난달":
+            start, end = month_range(-1)
+        elif period == "최근 3개월":
+            start, end = month_range(-2)[0], date.today()
+        category = self.filter_category.get()
+        return (("All" if category == "전체" else category),
+                str(start) if start else "", str(end) if end else "",
+                self.min_amount_entry.get().replace(",", "").strip(),
+                self.max_amount_entry.get().replace(",", "").strip())
 
-    def clear_filtered_tree(self):
-        for item in self.filtered_tree.get_children():
-            self.filtered_tree.delete(item)
-
-    def setup_export_buttons(self):
-        ttk.Label(self.root, text="내보내기:").grid(row=1, column=0, pady=10)
-        self.export_csv_button = ttk.Button(self.root, text="CSV로 내보내기", command=self.export_to_csv)
-        self.export_csv_button.grid(row=1, column=0, padx=10, sticky=tk.W)
-
-        self.export_pdf_button = ttk.Button(self.root, text="PDF로 내보내기", command=self.export_to_pdf)
-        self.export_pdf_button.grid(row=1, column=0, padx=10, sticky=tk.E)
-
-        self.export_sqlite_button = ttk.Button(self.root, text="DB로 내보내기", command=self.export_to_sqlite)
-        self.export_sqlite_button.grid(row=1, column=0, padx=10)
-
-    def export_to_csv(self):
-        file_path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV files", "*.csv")])
-        if file_path:
-            try:
-                self.controller.export_to_csv(file_path)
-                messagebox.showinfo("완료", f"{file_path}에 저장했습니다.")
-            except Exception as e:
-                messagebox.showerror("오류", f"CSV로 내보내는 중 오류가 발생했습니다: {e}")
-
-    def export_to_pdf(self):
-        file_path = filedialog.asksaveasfilename(defaultextension=".pdf", filetypes=[("PDF files", "*.pdf")])
-        if file_path:
-            try:
-                self.controller.export_to_pdf(file_path)
-                messagebox.showinfo("완료", f"{file_path}에 저장했습니다.")
-            except Exception as e:
-                messagebox.showerror("오류", f"PDF로 내보내는 중 오류가 발생했습니다: {e}")
-
-    def export_to_sqlite(self):
-        file_path = filedialog.asksaveasfilename(defaultextension=".db", filetypes=[("SQLite files", "*.db")])
-        if file_path:
-            try:
-                self.controller.export_to_sqlite(file_path)
-                messagebox.showinfo("완료", f"{file_path}에 저장했습니다.")
-            except Exception as e:
-                messagebox.showerror("오류", f"DB로 내보내는 중 오류가 발생했습니다: {e}")
-
-    def add_new_category(self):
-        category = self.new_category_entry.get().strip()
-        if category:
-            self.controller.add_category(category)
-            self.preferences.add_category(category)  # Notify Preferences to add category
-            self.update_categories()  # Update categories in both tabs
-
-    def remove_category(self):
-        category_index = self.category_listbox.curselection()
-        if category_index:
-            category = self.category_listbox.get(category_index[0])
-            self.controller.remove_category(category)
-            self.preferences.remove_category(category)  # Notify Preferences to remove category
-            self.update_categories()  # Update categories in both tabs
-
-    def load_categories(self):
-        categories = self.controller.get_categories()
-        self.category_listbox.delete(0, tk.END)
-        for category in categories:
-            self.category_listbox.insert(tk.END, category)
-
-    def add_expense(self):
-        amount = self.amount_entry.get().strip()
-        category = self.category_var.get()
-        date = self.date_entry.get_date().strftime("%Y-%m-%d")
-        description = self.description_entry.get("1.0", "end-1c").strip()  # for Text widget
-        # description = self.description_entry.get().strip()  # for Entry widget
-
+    def filter_expenses(self):
         try:
-            # Validate inputs
-            # Description is optional; amount, category and date are required
-            if not (amount and category and date):
-                raise ValueError("메모를 제외한 모든 항목을 입력하세요.")
+            for value in self.current_filter()[3:]:
+                if value:
+                    float(value)
+        except ValueError:
+            messagebox.showerror("오류", "금액 범위는 숫자로 입력하세요.")
+            return
+        self.load_expenses()
 
-            amount = parse_amount(amount)  # accepts '8,500' or '8500원'
-
-            # Add expense using controller
-            self.controller.add_expense(amount, category, date, description)
-            messagebox.showinfo("완료", f"{category} {format_won(amount)} 지출을 추가했습니다.")
-            self.clear_entries()
-            self.load_expenses()
-        except ValueError as ve:
-            messagebox.showerror("오류", str(ve))
-        except Exception as e:
-            messagebox.showerror("오류", f"지출을 추가하는 중 오류가 발생했습니다: {e}")
-                
+    def reset_filter(self):
+        self.filter_category.set("전체")
+        self.filter_period.set(PERIODS[0])
+        self.min_amount_entry.delete(0, tk.END)
+        self.max_amount_entry.delete(0, tk.END)
+        self.root.focus()
+        self.load_expenses()
 
     def load_expenses(self):
-        self.clear_tree()
-        expenses = self.controller.get_expenses()
-        for expense_id, amount, category, date, description in expenses:
-            # iid = database id, so the selected row maps back to the record
+        try:
+            rows = self.controller.filter_expenses(*self.current_filter())
+        except ValueError:
+            rows = self.controller.get_expenses()
+        self.tree.delete(*self.tree.get_children())
+        for expense_id, amount, category, day, description in reversed(rows):  # newest first
             self.tree.insert("", tk.END, iid=str(expense_id),
-                             values=(format_won(amount), category, date, description))
-        children = self.tree.get_children()
-        if children:
-            self.tree.see(children[-1])  # scroll to the newest entry
-        self.refresh_summary()  # expenses changed, so update this month's balance
+                             values=(day, category, format_won(amount), description))
+        total = sum(row[1] for row in rows)
+        self.result_label.configure(text=f"{len(rows)}건 · 합계 {format_won(total)}")
 
     def _selected_expense_id(self):
         selection = self.tree.selection()
@@ -424,96 +408,264 @@ class ExpenseTrackerView:
         expense_id = self._selected_expense_id()
         if expense_id is None:
             return
-        _, amount, category, date, _ = self.controller.get_expense(expense_id)
-        if messagebox.askyesno("삭제 확인", f"{date} {category} {format_won(amount)} 지출을 삭제할까요?"):
+        _, amount, category, day, _ = self.controller.get_expense(expense_id)
+        if messagebox.askyesno("삭제 확인", f"{day} {category} {format_won(amount)} 지출을 삭제할까요?"):
             self.controller.delete_expense(expense_id)
-            self.load_expenses()
+            self.refresh_all()
 
     def edit_selected_expense(self):
         expense_id = self._selected_expense_id()
         if expense_id is None:
             return
-        _, amount, category, date, description = self.controller.get_expense(expense_id)
+        _, amount, category, day, description = self.controller.get_expense(expense_id)
 
-        dialog = tk.Toplevel(self.root)
+        dialog = ctk.CTkToplevel(self.root)
         dialog.title("지출 수정")
+        dialog.configure(fg_color=COLOR["card"])
         dialog.transient(self.root)
-        dialog.grab_set()  # block the main window until this dialog closes
+        dialog.resizable(False, False)
 
-        ttk.Label(dialog, text="금액(원):").grid(row=0, column=0, sticky=tk.W, padx=10, pady=5)
-        amount_entry = ttk.Entry(dialog, width=16)
+        ctk.CTkLabel(dialog, text="지출 수정", font=font(18, "bold"),
+                     text_color=COLOR["text"]).grid(row=0, column=0, columnspan=2, sticky="w", padx=20, pady=(18, 10))
+        fields = [("금액", None), ("카테고리", None), ("날짜", None), ("메모", None)]
+        for row, (label, _) in enumerate(fields, start=1):
+            ctk.CTkLabel(dialog, text=label, font=font(13), text_color=COLOR["muted"]).grid(
+                row=row, column=0, sticky="w", padx=(20, 10), pady=6)
+
+        amount_entry = self.entry(dialog, "금액", width=180)
         amount_entry.insert(0, f"{int(round(amount)):,}")
-        amount_entry.grid(row=0, column=1, padx=10, pady=5)
-
-        ttk.Label(dialog, text="카테고리:").grid(row=1, column=0, sticky=tk.W, padx=10, pady=5)
-        category_var = tk.StringVar(value=category)
+        amount_entry.grid(row=1, column=1, sticky="w", padx=(0, 20), pady=6)
         categories = self.controller.get_categories()
         if category not in categories:
             categories.append(category)
-        ttk.OptionMenu(dialog, category_var, category, *categories).grid(row=1, column=1, sticky=tk.W, padx=10, pady=5)
-
-        ttk.Label(dialog, text="날짜:").grid(row=2, column=0, sticky=tk.W, padx=10, pady=5)
-        date_entry = DateEntry(dialog, width=12, locale='ko_KR', date_pattern='yyyy-mm-dd')
-        date_entry.set_date(datetime.strptime(date, "%Y-%m-%d"))
-        date_entry.grid(row=2, column=1, sticky=tk.W, padx=10, pady=5)
-
-        ttk.Label(dialog, text="메모:").grid(row=3, column=0, sticky=tk.W, padx=10, pady=5)
-        description_entry = ttk.Entry(dialog, width=20)
-        description_entry.insert(0, description or "")
-        description_entry.grid(row=3, column=1, padx=10, pady=5)
+        category_menu = self.option(dialog, categories, width=180)
+        category_menu.set(category)
+        category_menu.grid(row=2, column=1, sticky="w", padx=(0, 20), pady=6)
+        date_entry = self.make_date_entry(dialog)
+        date_entry.set_date(datetime.strptime(day, "%Y-%m-%d"))
+        date_entry.grid(row=3, column=1, sticky="w", padx=(0, 20), pady=6)
+        description_entry = self.entry(dialog, "메모", width=180)
+        if description:
+            description_entry.insert(0, description)
+        description_entry.grid(row=4, column=1, sticky="w", padx=(0, 20), pady=6)
 
         def save():
             try:
-                self.controller.update_expense(expense_id, parse_amount(amount_entry.get()), category_var.get(),
+                self.controller.update_expense(expense_id, parse_amount(amount_entry.get()),
+                                               category_menu.get(),
                                                date_entry.get_date().strftime("%Y-%m-%d"),
                                                description_entry.get().strip())
             except ValueError as e:
                 messagebox.showerror("오류", str(e), parent=dialog)
                 return
             dialog.destroy()
-            self.load_expenses()
+            self.refresh_all()
 
-        buttons = ttk.Frame(dialog)
-        buttons.grid(row=4, column=0, columnspan=2, pady=10)
-        ttk.Button(buttons, text="저장", command=save).grid(row=0, column=0, padx=5)
-        ttk.Button(buttons, text="취소", command=dialog.destroy).grid(row=0, column=1, padx=5)
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.grid(row=5, column=0, columnspan=2, sticky="e", padx=20, pady=(12, 18))
+        self.secondary_button(buttons, "취소", dialog.destroy, width=80).pack(side="left", padx=4)
+        self.primary_button(buttons, "저장", save, width=80).pack(side="left", padx=4)
+        dialog.after(100, dialog.grab_set)  # block the main window until the dialog closes
 
-    def filter_expenses(self):
-        category = self.filter_category_var.get()
-        if category == "전체":
-            category = "All"
-        start_date = self.start_date_entry.get_date().strftime('%Y-%m-%d')
-        end_date = self.end_date_entry.get_date().strftime('%Y-%m-%d')
-        min_amount = self.min_amount_entry.get()
-        max_amount = self.max_amount_entry.get()
+    # ================================================================ income
+    INCOME_SOURCES = ["용돈", "아르바이트", "장학금", "기타"]
 
+    def setup_income_page(self, page):
+        self.page_title(page, "수입", "용돈, 아르바이트, 장학금 같은 수입을 기록해요.")
+
+        form = self.card(page, row=2, column=0)
+        inner = ctk.CTkFrame(form, fg_color="transparent")
+        inner.pack(fill="x", padx=18, pady=16)
+        self.income_amount_entry = self.entry(inner, "금액 (예: 300,000)", width=150)
+        self.income_amount_entry.grid(row=0, column=0, padx=(0, 8))
+        # Combobox: pick a common source or type a new one
+        self.income_source = ctk.CTkComboBox(inner, values=self.INCOME_SOURCES, width=130, height=36,
+                                             corner_radius=10, font=font(14), dropdown_font=font(14),
+                                             border_color=COLOR["border"], button_color=COLOR["border"])
+        self.income_source.set(self.INCOME_SOURCES[0])
+        self.income_source.grid(row=0, column=1, padx=8)
+        self.income_date_entry = self.make_date_entry(inner)
+        self.income_date_entry.grid(row=0, column=2, padx=8)
+        self.income_desc_entry = self.entry(inner, "메모 (선택)", width=170)
+        self.income_desc_entry.grid(row=0, column=3, padx=8)
+        self.primary_button(inner, "수입 추가", self.add_income).grid(row=0, column=4, padx=(8, 0))
+
+        table_card = self.card(page, row=3, column=0, pady=(18, 0))
+        page.grid_rowconfigure(3, weight=1)
+        holder, self.income_tree = self.make_table(table_card, ("날짜", "항목", "금액", "메모"),
+                                                   (120, 120, 130, 320))
+        holder.pack(fill="both", expand=True, padx=12, pady=(12, 6))
+        footer = ctk.CTkFrame(table_card, fg_color="transparent")
+        footer.pack(fill="x", padx=12, pady=(0, 12))
+        self.income_total_label = ctk.CTkLabel(footer, text="", font=font(13), text_color=COLOR["muted"])
+        self.income_total_label.pack(side="left", padx=6)
+        self.secondary_button(footer, "삭제", self.delete_selected_income, width=70).pack(side="right", padx=4)
+
+    def load_incomes(self):
+        rows = self.controller.get_incomes()
+        self.income_tree.delete(*self.income_tree.get_children())
+        for income_id, amount, source, day, description in reversed(rows):
+            self.income_tree.insert("", tk.END, iid=str(income_id),
+                                    values=(day, source, format_won(amount), description))
+        income, _, _ = self.controller.get_month_summary()
+        self.income_total_label.configure(text=f"{len(rows)}건 · 이번 달 수입 {format_won(income)}")
+
+    def add_income(self):
         try:
-            # Convert date strings to datetime objects if they are not empty
-            if start_date:
-                start_date = datetime.strptime(start_date, "%Y-%m-%d").date().strftime("%Y-%m-%d")
-            if end_date:
-                end_date = datetime.strptime(end_date, "%Y-%m-%d").date().strftime("%Y-%m-%d")
-
-            # Amount range must be numeric if given
-            for value in (min_amount, max_amount):
-                if value:
-                    float(value)
-
-            # Call controller method with formatted dates
-            filtered_expenses = self.controller.filter_expenses(category, start_date, end_date, min_amount, max_amount)
-
-            # Show the results in the table (the original code never displayed them)
-            self.display_filtered_expenses(filtered_expenses)
-
+            amount = parse_amount(self.income_amount_entry.get())
+            source = self.income_source.get().strip()
+            day = self.income_date_entry.get_date().strftime("%Y-%m-%d")
+            self.controller.add_income(amount, source, day, self.income_desc_entry.get().strip())
         except ValueError as e:
-            messagebox.showerror("오류", f"검색 조건이 올바르지 않습니다: {e}")
+            messagebox.showerror("오류", str(e))
+            return
+        self.income_amount_entry.delete(0, tk.END)
+        self.income_desc_entry.delete(0, tk.END)
+        self.root.focus()
+        self.refresh_all()
 
-        except Exception as e:
-            messagebox.showerror("오류", f"검색 중 오류가 발생했습니다: {e}")
+    def delete_selected_income(self):
+        selection = self.income_tree.selection()
+        if not selection:
+            messagebox.showwarning("안내", "목록에서 수입을 먼저 선택하세요.")
+            return
+        if messagebox.askyesno("삭제 확인", "선택한 수입을 삭제할까요?"):
+            self.controller.delete_income(int(selection[0]))
+            self.refresh_all()
 
-    def display_filtered_expenses(self, expenses):
-        self.clear_filtered_tree()
-        for _, amount, category, date, description in expenses:
-            self.filtered_tree.insert("", tk.END, values=(format_won(amount), category, date, description))
+    # ================================================================ report
+    def setup_report_page(self, page):
+        self.page_title(page, "리포트", "지출을 그래프로 보고, 파일로 내보낼 수 있어요.")
 
+        top = ctk.CTkFrame(page, fg_color="transparent")
+        top.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+        self.chart_switch = ctk.CTkSegmentedButton(top, values=["카테고리별", "월별"], font=font(14),
+                                                   height=36, selected_color=COLOR["accent"],
+                                                   selected_hover_color=COLOR["accent_hover"],
+                                                   command=lambda _: self.draw_chart())
+        self.chart_switch.set("카테고리별")
+        self.chart_switch.pack(side="left")
+        for text, command in [("PDF로 내보내기", self.export_to_pdf), ("CSV로 내보내기", self.export_to_csv),
+                              ("DB로 내보내기", self.export_to_sqlite)]:
+            self.secondary_button(top, text, command, width=120).pack(side="right", padx=4)
 
+        chart_card = self.card(page, row=3, column=0)
+        page.grid_rowconfigure(3, weight=1)
+        self.figure = Figure(figsize=(7, 4.2), dpi=100, facecolor=COLOR["card"])
+        self.canvas = FigureCanvasTkAgg(self.figure, master=chart_card)
+        self.canvas.get_tk_widget().pack(fill="both", expand=True, padx=16, pady=16)
+
+    def draw_chart(self):
+        expenses = self.controller.get_expenses()
+        df = pd.DataFrame(expenses, columns=["id", "amount", "category", "date", "description"])
+        self.figure.clear()
+        ax = self.figure.add_subplot(111)
+        ax.set_facecolor(COLOR["card"])
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+
+        if df.empty:
+            ax.text(0.5, 0.5, "지출 기록이 없어요", ha="center", va="center", color=COLOR["muted"])
+            ax.axis("off")
+        elif self.chart_switch.get() == "카테고리별":
+            totals = df.groupby("category")["amount"].sum().sort_values()
+            ax.barh(totals.index, totals.values, color=COLOR["accent"], height=0.6)
+            ax.set_title("카테고리별 지출 합계", loc="left", fontsize=13, color=COLOR["text"])
+            for y, value in enumerate(totals.values):
+                ax.text(value, y, f"  {format_won(value)}", va="center", fontsize=9, color=COLOR["muted"])
+            ax.spines["left"].set_visible(False)
+            ax.tick_params(axis="y", length=0)
+            ax.xaxis.set_visible(False)
+            ax.spines["bottom"].set_visible(False)
+        else:
+            df["month"] = pd.to_datetime(df["date"]).dt.strftime("%Y-%m")
+            totals = df.groupby("month")["amount"].sum()
+            ax.bar(totals.index, totals.values, color=COLOR["accent"], width=0.6)
+            ax.set_title("월별 지출 합계", loc="left", fontsize=13, color=COLOR["text"])
+            ax.yaxis.set_major_formatter(lambda v, _: f"{int(v):,}")
+            ax.grid(axis="y", color=COLOR["border"], linewidth=0.8)
+            ax.set_axisbelow(True)
+            ax.tick_params(axis="x", rotation=0)
+        self.figure.tight_layout()
+        self.canvas.draw()
+
+    def _export(self, kind, extension, label, export):
+        file_path = filedialog.asksaveasfilename(defaultextension=extension,
+                                                 filetypes=[(label, f"*{extension}")])
+        if file_path:
+            try:
+                export(file_path)
+                messagebox.showinfo("완료", f"{file_path}에 저장했습니다.")
+            except Exception as e:
+                messagebox.showerror("오류", f"{kind}로 내보내는 중 오류가 발생했습니다: {e}")
+
+    def export_to_csv(self):
+        self._export("CSV", ".csv", "CSV 파일", self.controller.export_to_csv)
+
+    def export_to_pdf(self):
+        self._export("PDF", ".pdf", "PDF 파일", self.controller.export_to_pdf)
+
+    def export_to_sqlite(self):
+        self._export("DB", ".db", "SQLite 파일", self.controller.export_to_sqlite)
+
+    # ================================================================ settings
+    def setup_settings_page(self, page):
+        self.page_title(page, "설정", "지출 카테고리를 관리해요.")
+        box = self.card(page, row=2, column=0)
+        inner = ctk.CTkFrame(box, fg_color="transparent")
+        inner.pack(fill="both", expand=True, padx=18, pady=16)
+
+        add_row = ctk.CTkFrame(inner, fg_color="transparent")
+        add_row.pack(fill="x")
+        self.new_category_entry = self.entry(add_row, "새 카테고리 (예: 월세)", width=220)
+        self.new_category_entry.pack(side="left")
+        self.primary_button(add_row, "추가", self.add_new_category, width=70).pack(side="left", padx=8)
+        self.new_category_entry.bind("<Return>", lambda e: self.add_new_category())
+
+        self.category_list = ctk.CTkScrollableFrame(inner, height=300, fg_color=COLOR["bg"],
+                                                    corner_radius=10)
+        self.category_list.pack(fill="both", expand=True, pady=(14, 0))
+
+    def load_categories(self):
+        for widget in self.category_list.winfo_children():
+            widget.destroy()
+        for category in self.controller.get_categories():
+            row = ctk.CTkFrame(self.category_list, fg_color=COLOR["card"], corner_radius=8)
+            row.pack(fill="x", pady=3, padx=4)
+            ctk.CTkLabel(row, text=category, font=font(14), text_color=COLOR["text"]).pack(
+                side="left", padx=14, pady=8)
+            ctk.CTkButton(row, text="삭제", width=56, height=28, corner_radius=8, font=font(12),
+                          fg_color="transparent", text_color=COLOR["expense"],
+                          hover_color="#FDECEC",
+                          command=lambda c=category: self.remove_category(c)).pack(side="right", padx=8)
+
+    def add_new_category(self):
+        category = self.new_category_entry.get().strip()
+        if category:
+            self.controller.add_category(category)
+            self.preferences.add_category(category)  # warns if it already existed
+            self.new_category_entry.delete(0, tk.END)
+            self.update_categories()
+
+    def remove_category(self, category):
+        if messagebox.askyesno("삭제 확인", f"'{category}' 카테고리를 삭제할까요?\n이미 기록된 지출은 그대로 남아요."):
+            self.controller.remove_category(category)
+            self.preferences.remove_category(category)
+            self.update_categories()
+
+    def update_categories(self):
+        categories = self.controller.get_categories()
+        self.category_menu.configure(values=categories or [""])
+        if self.category_menu.get() not in categories:
+            self.category_menu.set(categories[0] if categories else "")
+        self.filter_category.configure(values=["전체"] + categories)
+        self.load_categories()
+
+    # ================================================================ refresh
+    def refresh_all(self):
+        """Redraw every page from the database after any change."""
+        self.refresh_home()
+        self.load_expenses()
+        self.load_incomes()
+        self.load_categories()
+        self.draw_chart()

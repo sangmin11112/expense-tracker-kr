@@ -1,16 +1,37 @@
 # src/main.py
-import tkinter as tk
-from tkinter import ttk
-from gui import ExpenseTrackerView
-from controller import ExpenseTrackerController
-from locale_kr import setup_korean_font
+import sys
+import types
+
+
+def guard_darkdetect():
+    """customtkinter imports darkdetect, which on some Macs (e.g. Anaconda with a broken
+    pyobjc) crashes with ImportError. The app always uses the light theme, so fall back
+    to a small stand-in module instead of crashing."""
+    try:
+        import darkdetect  # noqa: F401
+    except Exception:
+        stub = types.ModuleType("darkdetect")
+        stub.theme = lambda: "Light"
+        stub.isDark = lambda: False
+        stub.isLight = lambda: True
+        sys.modules["darkdetect"] = stub
+
+
+guard_darkdetect()
+
+import customtkinter as ctk  # noqa: E402  (must come after the guard)
+from gui import ExpenseTrackerView  # noqa: E402
+from controller import ExpenseTrackerController  # noqa: E402
+from locale_kr import setup_korean_font  # noqa: E402
+
 
 def main():
     setup_korean_font()
-    root = tk.Tk()
+    root = ctk.CTk()
     controller = ExpenseTrackerController()
     app = ExpenseTrackerView(root, controller)
     root.mainloop()
+
 
 if __name__ == "__main__":
     main()
