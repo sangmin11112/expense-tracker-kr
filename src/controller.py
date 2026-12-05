@@ -5,6 +5,7 @@ from data import ExpenseModel
 from budget import BudgetManager, TOTAL
 from recurring import RecurringManager
 import importer
+from report import MonthlyReport, save_pdf
 from datetime import datetime, date
 import sqlite3
 
@@ -14,6 +15,7 @@ class ExpenseTrackerController:
         self.budget = BudgetManager(self.model.conn)  # new: monthly budgets
         self.recurring = RecurringManager(self.model.conn)  # new: fixed monthly costs
         self.merchant_rules = importer.MerchantRules(self.model.conn)  # new: learned categories
+        self.report = MonthlyReport(self.model.conn)  # new: monthly report
         
     def validate_date(self, date_str):
         """
@@ -244,6 +246,18 @@ class ExpenseTrackerController:
 
     def get_upcoming_recurring(self, within=3):
         return self.recurring.upcoming(within=within)
+
+    # ---------- monthly report ----------
+    def get_report_months(self):
+        months = self.report.months()
+        this_month = datetime.today().strftime("%Y-%m")
+        return months if this_month in months else [this_month] + months
+
+    def build_report(self, year_month):
+        return self.report.build(year_month)
+
+    def save_report_pdf(self, year_month, path):
+        save_pdf(self.report.build(year_month), path)
 
     # ---------- bank / card statement import ----------
     def read_statement(self, path, password=None):

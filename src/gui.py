@@ -18,6 +18,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from preferences import Preferences
 from locale_kr import format_won, parse_amount
 from budget import level
+from report import draw_summary
 from importer import PasswordRequired
 from tkinter import simpledialog
 
@@ -895,58 +896,101 @@ class ExpenseTrackerView:
 
     # ================================================================ report
     def setup_report_page(self, page):
-        self.page_title(page, "리포트", "지출을 그래프로 보고, 파일로 내보낼 수 있어요.")
+        self.page_title(page, "리포트", "한 달 지출을 지난달과 비교하고, PDF 리포트로 저장할 수 있어요.")
 
         top = ctk.CTkFrame(page, fg_color="transparent")
         top.grid(row=2, column=0, sticky="ew", pady=(0, 12))
-        self.chart_switch = ctk.CTkSegmentedButton(top, values=["카테고리별", "월별"], font=font(14),
+        months = self.controller.get_report_months()
+        self.report_month = self.option(top, [self.month_label(m) for m in months], width=130)
+        self.report_month.configure(command=lambda _: self.draw_chart())
+        self.report_month.pack(side="left", padx=(0, 8))
+        self.chart_switch = ctk.CTkSegmentedButton(top, values=["월간 요약", "카테고리별", "월별 추이"], font=font(14),
                                                    height=36, selected_color=COLOR["accent"],
                                                    selected_hover_color=COLOR["accent_hover"],
                                                    command=lambda _: self.draw_chart())
-        self.chart_switch.set("카테고리별")
+        self.chart_switch.set("월간 요약")
         self.chart_switch.pack(side="left")
-        for text, command in [("PDF로 내보내기", self.export_to_pdf), ("CSV로 내보내기", self.export_to_csv),
-                              ("DB로 내보내기", self.export_to_sqlite)]:
-            self.secondary_button(top, text, command, width=120).pack(side="right", padx=4)
+        for text, command in [("DB로 내보내기", self.export_to_sqlite), ("CSV로 내보내기", self.export_to_csv)]:
+            self.secondary_button(top, text, command, width=110).pack(side="right", padx=4)
+        self.primary_button(top, "리포트 PDF 저장", self.export_to_pdf, width=130).pack(side="right", padx=4)
 
         chart_card = self.card(page, row=3, column=0)
         page.grid_rowconfigure(3, weight=1)
-        self.figure = Figure(figsize=(7, 4.2), dpi=100, facecolor=COLOR["card"])
+        self.insight_box = ctk.CTkFrame(chart_card, fg_color="transparent")
+        self.insight_box.pack(fill="x", padx=20, pady=(14, 0))
+        self.figure = Figure(figsize=(7, 3.8), dpi=100, facecolor=COLOR["card"])
         self.canvas = FigureCanvasTkAgg(self.figure, master=chart_card)
-        self.canvas.get_tk_widget().pack(fill="both", expand=True, padx=16, pady=16)
+        self.canvas.get_tk_widget().pack(fill="both", expand=True, padx=16, pady=(4, 16))
+
+    @staticmethod
+    def month_label(year_month):
+        year, month = year_month.split("-")
+        return f"{year}년 {int(month)}월"
+
+    def selected_month(self):
+        text = self.report_month.get()  # e.g. '2026년 12월'
+        year, month = text.replace("월", "").split("년")
+        return f"{int(year)}-{int(month):02d}"
 
     def draw_chart(self):
-        expenses = self.controller.get_expenses()
-        df = pd.DataFrame(expenses, columns=["id", "amount", "category", "date", "description"])
-        self.figure.clear()
-        ax = self.figure.add_subplot(111)
-        ax.set_facecolor(COLOR["card"])
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
+        # keep the month list up to date (new data may add a month)
+        labels = [self.month_label(m) for m in self.controller.get_report_months()]
+        self.report_month.configure(values=labels)
+        if self.report_month.get() not in labels:
+            self.report_month.set(labels[0])
+        month = self.selected_month()
+        mode = self.chart_switch.get()
 
-        if df.empty:
-            ax.text(0.5, 0.5, "지출 기록이 없어요", ha="center", va="center", color=COLOR["muted"])
-            ax.axis("off")
-        elif self.chart_switch.get() == "카테고리별":
-            totals = df.groupby("category")["amount"].sum().sort_values()
-            ax.barh(totals.index, totals.values, color=COLOR["accent"], height=0.6)
-            ax.set_title("카테고리별 지출 합계", loc="left", fontsize=13, color=COLOR["text"])
-            for y, value in enumerate(totals.values):
-                ax.text(value, y, f"  {format_won(value)}", va="center", fontsize=9, color=COLOR["muted"])
-            ax.spines["left"].set_visible(False)
-            ax.tick_params(axis="y", length=0)
-            ax.xaxis.set_visible(False)
-            ax.spines["bottom"].set_visible(False)
+        for widget in self.insight_box.winfo_children():
+            widget.destroy()
+        self.figure.clear()
+
+        if mode == "월간 요약":
+            r = self.controller.build_report(month)
+            numbers = ctk.CTkFrame(self.insight_box, fg_color="transparent")
+            numbers.pack(fill="x")
+            for label, value, color in [("수입", r["income"], COLOR["income"]), ("지출", r["expense"], COLOR["expense"]),
+                                        ("남은 돈", r["balance"], COLOR["expense"] if r["balance"] < 0 else COLOR["text"]),
+                                        ("하루 평균", r["daily_average"], COLOR["text"])]:
+                cell = ctk.CTkFrame(numbers, fg_color="transparent")
+                cell.pack(side="left", padx=(0, 28))
+                ctk.CTkLabel(cell, text=label, font=font(12), text_color=COLOR["muted"]).pack(anchor="w")
+                ctk.CTkLabel(cell, text=format_won(value), font=font(18, "bold"), text_color=color).pack(anchor="w")
+            for line in r["insights"] or ["이 달에는 지출 기록이 없어요."]:
+                ctk.CTkLabel(self.insight_box, text="·  " + line, font=font(13), text_color=COLOR["text"],
+                             anchor="w").pack(anchor="w", pady=1)
+            draw_summary(self.figure, r)
         else:
-            df["month"] = pd.to_datetime(df["date"]).dt.strftime("%Y-%m")
-            totals = df.groupby("month")["amount"].sum()
-            ax.bar(totals.index, totals.values, color=COLOR["accent"], width=0.6)
-            ax.set_title("월별 지출 합계", loc="left", fontsize=13, color=COLOR["text"])
-            ax.yaxis.set_major_formatter(lambda v, _: f"{int(v):,}")
-            ax.grid(axis="y", color=COLOR["border"], linewidth=0.8)
-            ax.set_axisbelow(True)
-            ax.tick_params(axis="x", rotation=0)
-        self.figure.tight_layout()
+            df = pd.DataFrame(self.controller.get_expenses(),
+                              columns=["id", "amount", "category", "date", "description"])
+            ax = self.figure.add_subplot(111)
+            ax.set_facecolor(COLOR["card"])
+            for side in ("top", "right"):
+                ax.spines[side].set_visible(False)
+            if mode == "카테고리별":
+                df = df[df["date"].str.startswith(month)]
+            if df.empty:
+                ax.text(0.5, 0.5, "지출 기록이 없어요", ha="center", va="center", color=COLOR["muted"])
+                ax.axis("off")
+            elif mode == "카테고리별":
+                totals = df.groupby("category")["amount"].sum().sort_values()
+                ax.barh(totals.index, totals.values, color=COLOR["accent"], height=0.6)
+                ax.set_title(f"{self.month_label(month)} 카테고리별 지출", loc="left", fontsize=13, color=COLOR["text"])
+                for y, value in enumerate(totals.values):
+                    ax.text(value, y, f"  {format_won(value)}", va="center", fontsize=9, color=COLOR["muted"])
+                ax.spines["left"].set_visible(False)
+                ax.tick_params(axis="y", length=0)
+                ax.xaxis.set_visible(False)
+                ax.spines["bottom"].set_visible(False)
+            else:
+                df["month"] = df["date"].str[:7]
+                totals = df.groupby("month")["amount"].sum()
+                ax.bar(totals.index, totals.values, color=COLOR["accent"], width=0.6)
+                ax.set_title("월별 지출 합계", loc="left", fontsize=13, color=COLOR["text"])
+                ax.yaxis.set_major_formatter(lambda v, _: f"{int(v):,}")
+                ax.grid(axis="y", color=COLOR["border"], linewidth=0.8)
+                ax.set_axisbelow(True)
+            self.figure.tight_layout()
         self.canvas.draw()
 
     def _export(self, kind, extension, label, export):
@@ -963,7 +1007,9 @@ class ExpenseTrackerView:
         self._export("CSV", ".csv", "CSV 파일", self.controller.export_to_csv)
 
     def export_to_pdf(self):
-        self._export("PDF", ".pdf", "PDF 파일", self.controller.export_to_pdf)
+        # the monthly report replaces the original one-table PDF export
+        month = self.selected_month()
+        self._export("PDF", ".pdf", "PDF 파일", lambda path: self.controller.save_report_pdf(month, path))
 
     def export_to_sqlite(self):
         self._export("DB", ".db", "SQLite 파일", self.controller.export_to_sqlite)
