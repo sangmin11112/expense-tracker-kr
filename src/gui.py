@@ -17,6 +17,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 from preferences import Preferences
 from locale_kr import format_won, parse_amount
+from budget import level
 
 # ---------- look and feel ----------
 ctk.set_appearance_mode("light")
@@ -39,9 +40,12 @@ COLOR = {
     "accent_soft": "#E8EFFD",
     "expense": "#E5484D",
     "income": "#2F9E6B",
+    "warn": "#E08A00",
+    "warn_soft": "#FFF4E0",
+    "over_soft": "#FDECEC",
 }
 
-PAGES = [("home", "홈"), ("expense", "지출"), ("income", "수입"),
+PAGES = [("home", "홈"), ("expense", "지출"), ("income", "수입"), ("budget", "예산"),
          ("report", "리포트"), ("settings", "설정")]
 
 PERIODS = ["전체 기간", "이번 달", "지난달", "최근 3개월"]
@@ -86,6 +90,7 @@ class ExpenseTrackerView:
         self.setup_home_page(self.pages["home"])
         self.setup_expense_page(self.pages["expense"])
         self.setup_income_page(self.pages["income"])
+        self.setup_budget_page(self.pages["budget"])
         self.setup_report_page(self.pages["report"])
         self.setup_settings_page(self.pages["settings"])
 
@@ -205,21 +210,32 @@ class ExpenseTrackerView:
         cards = ctk.CTkFrame(page, fg_color="transparent")
         cards.grid(row=2, column=0, sticky="ew")
         cards.grid_columnconfigure((0, 1, 2), weight=1, uniform="card")
-        self.summary_values = {}
-        for col, (key, label, color) in enumerate([("income", "이번 달 수입", COLOR["income"]),
+        self.summary_values, self.summary_notes = {}, {}
+        for col, (key, label, color) in enumerate([("today", "오늘 쓸 수 있는 돈", COLOR["accent"]),
                                                     ("expense", "이번 달 지출", COLOR["expense"]),
-                                                    ("balance", "남은 돈", COLOR["text"])]):
+                                                    ("balance", "남은 돈 (수입 - 지출)", COLOR["text"])]):
             box = self.card(cards, row=0, column=col, padx=(0 if col == 0 else 8, 0))
             ctk.CTkLabel(box, text=label, font=font(13), text_color=COLOR["muted"]).pack(
                 anchor="w", padx=20, pady=(18, 2))
             value = ctk.CTkLabel(box, text="0원", font=font(26, "bold"), text_color=color)
-            value.pack(anchor="w", padx=20, pady=(0, 18))
-            self.summary_values[key] = value
+            value.pack(anchor="w", padx=20)
+            if key == "expense":  # spending against the monthly budget
+                self.budget_bar = ctk.CTkProgressBar(box, height=8, corner_radius=4, fg_color=COLOR["bg"])
+                self.budget_bar.pack(fill="x", padx=20, pady=(8, 0))
+            # wraplength + justify keep long notes inside the card instead of clipping them
+            note = ctk.CTkLabel(box, text="", font=font(12), text_color=COLOR["muted"],
+                                wraplength=230, justify="left", anchor="w")
+            note.pack(anchor="w", padx=20, pady=(4, 16))
+            self.summary_values[key], self.summary_notes[key] = value, note
+
+        # warnings: budgets at 80% / 100%
+        self.alert_box = ctk.CTkFrame(page, fg_color="transparent")
+        self.alert_box.grid(row=3, column=0, sticky="ew")
 
         lower = ctk.CTkFrame(page, fg_color="transparent")
-        lower.grid(row=3, column=0, sticky="nsew", pady=(16, 0))
+        lower.grid(row=4, column=0, sticky="nsew", pady=(16, 0))
         lower.grid_columnconfigure((0, 1), weight=1, uniform="lower")
-        page.grid_rowconfigure(3, weight=1)
+        page.grid_rowconfigure(4, weight=1)
 
         # this month's spending by category
         self.category_box = self.card(lower, row=0, column=0, padx=(0, 8))
@@ -239,10 +255,55 @@ class ExpenseTrackerView:
     def refresh_home(self):
         income, expense, balance = self.controller.get_month_summary()
         self.home_title.configure(text=f"{date.today().month}월 가계부")
-        self.summary_values["income"].configure(text=format_won(income))
+
+        # card 1: today's allowance = (budget - spent before today) / days left
+        daily = self.controller.get_daily_allowance()
+        if daily is None:
+            self.summary_values["today"].configure(text="예산 미설정", text_color=COLOR["muted"])
+            self.summary_notes["today"].configure(text="예산 메뉴에서 월 예산을 정하면 계산해 드려요")
+        else:
+            left = daily["left_today"]
+            self.summary_values["today"].configure(
+                text=format_won(max(left, 0)) if left >= 0 else f"{format_won(-left)} 초과",
+                text_color=COLOR["accent"] if left >= 0 else COLOR["expense"])
+            self.summary_notes["today"].configure(
+                text=f"하루 권장 {format_won(daily['per_day'])} · {daily['days_left']}일 남음\n"
+                     f"오늘 {format_won(daily['spent_today'])} 사용")
+
+        # card 2: this month's spending against the budget
         self.summary_values["expense"].configure(text=format_won(expense))
+        if daily is None:
+            self.budget_bar.set(0)
+            self.summary_notes["expense"].configure(text="월 예산이 없어요")
+        else:
+            ratio = expense / daily["budget"]
+            self.budget_bar.set(min(ratio, 1))
+            self.budget_bar.configure(progress_color=self.ratio_color(ratio))
+            self.summary_notes["expense"].configure(
+                text=f"예산 {format_won(daily['budget'])} 중 {ratio:.0%} 사용")
+
+        # card 3: income minus expense
         self.summary_values["balance"].configure(
             text=format_won(balance), text_color=COLOR["expense"] if balance < 0 else COLOR["text"])
+        self.summary_notes["balance"].configure(text=f"이번 달 수입 {format_won(income)}")
+
+        # alert banners
+        for widget in self.alert_box.winfo_children():
+            widget.destroy()
+        for name, budget, spent, ratio in self.controller.get_budget_status():
+            state = level(ratio)
+            if not state:
+                continue
+            target = "이번 달 전체 예산" if name == "전체" else f"{name} 예산"
+            text = (f"{target}을 {ratio:.0%} 썼어요 ({format_won(spent)} / {format_won(budget)})"
+                    if state == "warn" else
+                    f"{target}을 {format_won(spent - budget)} 넘었어요 ({format_won(spent)} / {format_won(budget)})")
+            banner = ctk.CTkFrame(self.alert_box, corner_radius=10,
+                                  fg_color=COLOR["warn_soft"] if state == "warn" else COLOR["over_soft"])
+            banner.pack(fill="x", pady=(10, 0))
+            ctk.CTkLabel(banner, text=("주의  " if state == "warn" else "초과  ") + text, font=font(13, "bold"),
+                         text_color=COLOR["warn"] if state == "warn" else COLOR["expense"]).pack(
+                anchor="w", padx=16, pady=8)
 
         expenses = self.controller.get_expenses()  # (id, amount, category, date, description)
         this_month = date.today().strftime("%Y-%m")
@@ -343,10 +404,12 @@ class ExpenseTrackerView:
             amount = parse_amount(self.amount_entry.get())
             category = self.category_menu.get()
             day = self.date_entry.get_date().strftime("%Y-%m-%d")
+            before = self.controller.get_budget_alerts()
             self.controller.add_expense(amount, category, day, self.description_entry.get().strip())
         except ValueError as e:
             messagebox.showerror("오류", str(e))
             return
+        self.warn_if_budget_crossed(before)
         self.amount_entry.delete(0, tk.END)
         self.description_entry.delete(0, tk.END)
         self.root.focus()  # bring back the placeholders
@@ -533,6 +596,91 @@ class ExpenseTrackerView:
             self.controller.delete_income(int(selection[0]))
             self.refresh_all()
 
+    # ================================================================ budget
+    @staticmethod
+    def ratio_color(ratio):
+        state = level(ratio)
+        return COLOR["expense"] if state == "over" else COLOR["warn"] if state == "warn" else COLOR["accent"]
+
+    def warn_if_budget_crossed(self, before):
+        """Pop up a warning when this expense pushed a budget past 80% or 100%."""
+        order = {None: 0, "warn": 1, "over": 2}
+        after = self.controller.get_budget_alerts()
+        for name, state in after.items():
+            if order[state] > order[before.get(name)]:
+                target = "이번 달 전체 예산" if name == "전체" else f"'{name}' 예산"
+                if state == "over":
+                    messagebox.showwarning("예산 초과", f"{target}을 넘었어요!")
+                else:
+                    messagebox.showwarning("예산 주의", f"{target}의 80%를 넘었어요.")
+
+    def setup_budget_page(self, page):
+        self.page_title(page, "예산", "한 달 예산을 정하면 하루에 쓸 수 있는 돈을 계산해 드려요.")
+
+        form = self.card(page, row=2, column=0)
+        inner = ctk.CTkFrame(form, fg_color="transparent")
+        inner.pack(fill="x", padx=18, pady=16)
+        ctk.CTkLabel(inner, text="월 전체 예산", font=font(14, "bold"), text_color=COLOR["text"],
+                     width=110, anchor="w").grid(row=0, column=0, sticky="w")
+        self.total_budget_entry = self.entry(inner, "예: 600,000", width=160)
+        self.total_budget_entry.grid(row=0, column=1, padx=8, sticky="w")
+        self.primary_button(inner, "저장", lambda: self.save_budget(None), width=70).grid(row=0, column=2, sticky="w")
+
+        ctk.CTkLabel(inner, text="카테고리 예산", font=font(14, "bold"), text_color=COLOR["text"],
+                     width=110, anchor="w").grid(row=1, column=0, sticky="w", pady=(12, 0))
+        self.budget_category_menu = self.option(inner, self.controller.get_categories() or [""])
+        self.budget_category_menu.grid(row=1, column=1, padx=8, sticky="w", pady=(12, 0))
+        self.category_budget_entry = self.entry(inner, "예: 200,000", width=160)
+        self.category_budget_entry.grid(row=1, column=2, padx=(0, 8), sticky="w", pady=(12, 0))
+        self.primary_button(inner, "저장", lambda: self.save_budget(self.budget_category_menu.get()),
+                            width=70).grid(row=1, column=3, sticky="w", pady=(12, 0))
+
+        status_card = self.card(page, row=3, column=0, pady=(18, 0))
+        page.grid_rowconfigure(3, weight=1)
+        ctk.CTkLabel(status_card, text="이번 달 예산 사용 현황", font=font(16, "bold"),
+                     text_color=COLOR["text"]).pack(anchor="w", padx=20, pady=(16, 6))
+        self.budget_list = ctk.CTkScrollableFrame(status_card, fg_color="transparent")
+        self.budget_list.pack(fill="both", expand=True, padx=8, pady=(0, 12))
+
+    def save_budget(self, category):
+        entry = self.total_budget_entry if category is None else self.category_budget_entry
+        try:
+            self.controller.set_budget(category, parse_amount(entry.get()))
+        except ValueError as e:
+            messagebox.showerror("오류", str(e))
+            return
+        entry.delete(0, tk.END)
+        self.root.focus()
+        self.refresh_all()
+
+    def delete_budget(self, name):
+        if messagebox.askyesno("삭제 확인", f"'{name}' 예산을 삭제할까요?"):
+            self.controller.delete_budget(None if name == "전체" else name)
+            self.refresh_all()
+
+    def load_budgets(self):
+        for widget in self.budget_list.winfo_children():
+            widget.destroy()
+        rows = self.controller.get_budget_status()
+        if not rows:
+            ctk.CTkLabel(self.budget_list, text="아직 정한 예산이 없어요. 위에서 월 예산부터 정해 보세요.",
+                         font=font(13), text_color=COLOR["muted"]).pack(anchor="w", padx=12, pady=8)
+        for name, budget, spent, ratio in rows:
+            row = ctk.CTkFrame(self.budget_list, fg_color="transparent")
+            row.pack(fill="x", padx=12, pady=6)
+            ctk.CTkLabel(row, text=name, font=font(14, "bold" if name == "전체" else "normal"),
+                         text_color=COLOR["text"], width=80, anchor="w").pack(side="left")
+            bar = ctk.CTkProgressBar(row, height=10, corner_radius=5, fg_color=COLOR["bg"],
+                                     progress_color=self.ratio_color(ratio))
+            bar.set(min(ratio, 1))
+            bar.pack(side="left", fill="x", expand=True, padx=10)
+            ctk.CTkButton(row, text="삭제", width=50, height=26, corner_radius=8, font=font(12),
+                          fg_color="transparent", text_color=COLOR["muted"], hover_color=COLOR["bg"],
+                          command=lambda n=name: self.delete_budget(n)).pack(side="right")
+            ctk.CTkLabel(row, text=f"{format_won(spent)} / {format_won(budget)}  ({ratio:.0%})",
+                         font=font(13), text_color=self.ratio_color(ratio) if level(ratio) else COLOR["muted"],
+                         width=220, anchor="e").pack(side="right")
+
     # ================================================================ report
     def setup_report_page(self, page):
         self.page_title(page, "리포트", "지출을 그래프로 보고, 파일로 내보낼 수 있어요.")
@@ -659,6 +807,9 @@ class ExpenseTrackerView:
         if self.category_menu.get() not in categories:
             self.category_menu.set(categories[0] if categories else "")
         self.filter_category.configure(values=["전체"] + categories)
+        self.budget_category_menu.configure(values=categories or [""])
+        if self.budget_category_menu.get() not in categories:
+            self.budget_category_menu.set(categories[0] if categories else "")
         self.load_categories()
 
     # ================================================================ refresh
@@ -667,5 +818,6 @@ class ExpenseTrackerView:
         self.refresh_home()
         self.load_expenses()
         self.load_incomes()
+        self.load_budgets()
         self.load_categories()
         self.draw_chart()

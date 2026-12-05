@@ -2,12 +2,14 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from tkinter import filedialog
 from data import ExpenseModel
+from budget import BudgetManager, TOTAL
 from datetime import datetime, date
 import sqlite3
 
 class ExpenseTrackerController:
     def __init__(self):
         self.model = ExpenseModel()
+        self.budget = BudgetManager(self.model.conn)  # new: monthly budgets
         
     def validate_date(self, date_str):
         """
@@ -189,6 +191,26 @@ class ExpenseTrackerController:
         year_month = year_month or datetime.today().strftime("%Y-%m")
         income, expense = self.model.get_month_totals(year_month)
         return income, expense, income - expense
+
+    # ---------- budgets ----------
+    def set_budget(self, category, amount):
+        """category=None means the whole-month budget."""
+        amount = float(amount)
+        if amount <= 0:
+            raise ValueError("예산은 0보다 커야 합니다.")
+        self.budget.set_budget(category or TOTAL, amount)
+
+    def delete_budget(self, category):
+        self.budget.delete_budget(category or TOTAL)
+
+    def get_budget_status(self):
+        return self.budget.status()
+
+    def get_budget_alerts(self):
+        return self.budget.alerts()
+
+    def get_daily_allowance(self, reserved=0):
+        return self.budget.daily_allowance(reserved=reserved)
 
     def export_to_csv(self, file_path):
         try:
