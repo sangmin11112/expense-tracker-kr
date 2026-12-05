@@ -58,11 +58,25 @@ class ExpenseModel:
 
     def get_expenses(self):
         try:
-            self.cursor.execute('SELECT amount, category, date, description FROM expenses')
+            # id is needed so the GUI can edit or delete a specific row
+            self.cursor.execute('SELECT id, amount, category, date, description FROM expenses ORDER BY date, id')
             return self.cursor.fetchall()
         except sqlite3.Error as e:
             print(f"Error fetching expenses: {e}")
             return []
+
+    def get_expense(self, expense_id):
+        self.cursor.execute('SELECT id, amount, category, date, description FROM expenses WHERE id=?', (expense_id,))
+        return self.cursor.fetchone()
+
+    def update_expense(self, expense_id, amount, category, date, description):
+        self.cursor.execute('UPDATE expenses SET amount=?, category=?, date=?, description=? WHERE id=?',
+                            (amount, category, date, description, expense_id))
+        self.conn.commit()
+
+    def delete_expense(self, expense_id):
+        self.cursor.execute('DELETE FROM expenses WHERE id=?', (expense_id,))
+        self.conn.commit()
         
     def get_expenses_charts(self):
         try:

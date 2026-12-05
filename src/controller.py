@@ -31,6 +31,25 @@ class ExpenseTrackerController:
         except ValueError:
             raise ValueError("날짜 형식이 올바르지 않습니다. YYYY-MM-DD 형식으로 입력하세요.")
 
+    def _validate_expense(self, amount, category, date_str):
+        """Shared checks for adding and editing. Returns (amount, date)."""
+        if not (amount and category and date_str):
+            raise ValueError("메모를 제외한 모든 항목을 입력하세요.")
+        amount = float(amount)
+        if amount <= 0:
+            raise ValueError("금액은 0보다 커야 합니다.")
+        return amount, self.validate_date(date_str)
+
+    def get_expense(self, expense_id):
+        return self.model.get_expense(expense_id)
+
+    def update_expense(self, expense_id, amount, category, date_str, description):
+        amount, date = self._validate_expense(amount, category, date_str)
+        self.model.update_expense(expense_id, amount, category, date, description)
+
+    def delete_expense(self, expense_id):
+        self.model.delete_expense(expense_id)
+
     def add_expense(self, amount, category, date_str, description):
         """
         Add an expense to the model after validating inputs and date format.
@@ -113,8 +132,8 @@ class ExpenseTrackerController:
 
     def filter_expenses(self, category, start_date, end_date, min_amount, max_amount):
         try:
-            # Each row is (amount, category, date, description)
-            AMOUNT, CATEGORY, DATE = 0, 1, 2
+            # Each row is (id, amount, category, date, description)
+            AMOUNT, CATEGORY, DATE = 1, 2, 3
             expenses = self.model.get_expenses()
 
             # Filter by category

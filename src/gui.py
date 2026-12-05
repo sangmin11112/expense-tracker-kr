@@ -82,9 +82,17 @@ class ExpenseTrackerView:
 
         self.tree.grid(row=0, column=0, sticky=(tk.W, tk.E))
         frame.columnconfigure(0, weight=1)
+        self.tree.bind("<Double-1>", lambda event: self.edit_selected_expense())  # double-click to edit
 
-        self.load_button = ttk.Button(frame, text="새로고침", command=self.load_expenses)
-        self.load_button.grid(row=1, column=0, pady=10)
+        button_frame = ttk.Frame(frame)
+        button_frame.grid(row=1, column=0, pady=10)
+        self.load_button = ttk.Button(button_frame, text="새로고침", command=self.load_expenses)
+        self.load_button.grid(row=0, column=0, padx=5)
+        self.edit_button = ttk.Button(button_frame, text="수정", command=self.edit_selected_expense)
+        self.edit_button.grid(row=0, column=1, padx=5)
+        self.delete_button = ttk.Button(button_frame, text="삭제", command=self.delete_selected_expense)
+        self.delete_button.grid(row=0, column=2, padx=5)
+        self.load_expenses()  # show the list right away instead of waiting for a click
 
     def setup_filter_form(self, frame):
         # Category filter
@@ -319,8 +327,78 @@ class ExpenseTrackerView:
     def load_expenses(self):
         self.clear_tree()
         expenses = self.controller.get_expenses()
-        for amount, category, date, description in expenses:
-            self.tree.insert("", tk.END, values=(format_won(amount), category, date, description))
+        for expense_id, amount, category, date, description in expenses:
+            # iid = database id, so the selected row maps back to the record
+            self.tree.insert("", tk.END, iid=str(expense_id),
+                             values=(format_won(amount), category, date, description))
+        children = self.tree.get_children()
+        if children:
+            self.tree.see(children[-1])  # scroll to the newest entry
+
+    def _selected_expense_id(self):
+        selection = self.tree.selection()
+        if not selection:
+            messagebox.showwarning("안내", "목록에서 지출을 먼저 선택하세요.")
+            return None
+        return int(selection[0])
+
+    def delete_selected_expense(self):
+        expense_id = self._selected_expense_id()
+        if expense_id is None:
+            return
+        _, amount, category, date, _ = self.controller.get_expense(expense_id)
+        if messagebox.askyesno("삭제 확인", f"{date} {category} {format_won(amount)} 지출을 삭제할까요?"):
+            self.controller.delete_expense(expense_id)
+            self.load_expenses()
+
+    def edit_selected_expense(self):
+        expense_id = self._selected_expense_id()
+        if expense_id is None:
+            return
+        _, amount, category, date, description = self.controller.get_expense(expense_id)
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title("지출 수정")
+        dialog.transient(self.root)
+        dialog.grab_set()  # block the main window until this dialog closes
+
+        ttk.Label(dialog, text="금액(원):").grid(row=0, column=0, sticky=tk.W, padx=10, pady=5)
+        amount_entry = ttk.Entry(dialog, width=16)
+        amount_entry.insert(0, f"{int(round(amount)):,}")
+        amount_entry.grid(row=0, column=1, padx=10, pady=5)
+
+        ttk.Label(dialog, text="카테고리:").grid(row=1, column=0, sticky=tk.W, padx=10, pady=5)
+        category_var = tk.StringVar(value=category)
+        categories = self.controller.get_categories()
+        if category not in categories:
+            categories.append(category)
+        ttk.OptionMenu(dialog, category_var, category, *categories).grid(row=1, column=1, sticky=tk.W, padx=10, pady=5)
+
+        ttk.Label(dialog, text="날짜:").grid(row=2, column=0, sticky=tk.W, padx=10, pady=5)
+        date_entry = DateEntry(dialog, width=12, locale='ko_KR', date_pattern='yyyy-mm-dd')
+        date_entry.set_date(datetime.strptime(date, "%Y-%m-%d"))
+        date_entry.grid(row=2, column=1, sticky=tk.W, padx=10, pady=5)
+
+        ttk.Label(dialog, text="메모:").grid(row=3, column=0, sticky=tk.W, padx=10, pady=5)
+        description_entry = ttk.Entry(dialog, width=20)
+        description_entry.insert(0, description or "")
+        description_entry.grid(row=3, column=1, padx=10, pady=5)
+
+        def save():
+            try:
+                self.controller.update_expense(expense_id, parse_amount(amount_entry.get()), category_var.get(),
+                                               date_entry.get_date().strftime("%Y-%m-%d"),
+                                               description_entry.get().strip())
+            except ValueError as e:
+                messagebox.showerror("오류", str(e), parent=dialog)
+                return
+            dialog.destroy()
+            self.load_expenses()
+
+        buttons = ttk.Frame(dialog)
+        buttons.grid(row=4, column=0, columnspan=2, pady=10)
+        ttk.Button(buttons, text="저장", command=save).grid(row=0, column=0, padx=5)
+        ttk.Button(buttons, text="취소", command=dialog.destroy).grid(row=0, column=1, padx=5)
 
     def filter_expenses(self):
         category = self.filter_category_var.get()
@@ -357,7 +435,7 @@ class ExpenseTrackerView:
 
     def display_filtered_expenses(self, expenses):
         self.clear_filtered_tree()
-        for amount, category, date, description in expenses:
+        for _, amount, category, date, description in expenses:
             self.filtered_tree.insert("", tk.END, values=(format_won(amount), category, date, description))
 
 
