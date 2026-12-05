@@ -1,129 +1,124 @@
-# Expense Tracker
-![Python](https://img.shields.io/badge/Python-3.x-blue.svg)
-![Tkinter](https://img.shields.io/badge/Tkinter-GUI-yellow.svg)
-![SQLite](https://img.shields.io/badge/SQLite-3-lightgrey.svg)
-![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+# 자취생 가계부
 
-## Overview
+혼자 사는 대학생을 위한 데스크톱 가계부입니다. 월 예산과 아직 안 나간 고정지출(월세, 관리비, 통신비)을 반영해서 **오늘 쓸 수 있는 돈**을 알려주고, 은행 거래내역 파일을 불러와 자동으로 분류합니다.
 
-The **Expense Tracker** is a graphical application built with Python and Tkinter, designed to help users manage their expenses efficiently. It utilizes SQLite for data storage and offers an intuitive interface for adding, categorizing, and analyzing expenses. Whether for personal use or small business needs, this tool aims to simplify expense tracking and financial management.
+![홈 화면](docs/screenshots/home.png)
 
-![Expense Tracker List](https://github.com/AbdullahBakir97/Py-Desktop-Expense_Tracker/assets/127149804/aa142657-cdbd-4060-8439-74a032fa2ad5)
+> 2026년 2학기 UNIX시스템프로그래밍 기말 프로젝트 · 지능미디어공학과 20221103 어상민
+>
+> GitHub의 [AbdullahBakir97/Py-Desktop-Expense_Tracker](https://github.com/AbdullahBakir97/Py-Desktop-Expense_Tracker)(Python · tkinter · SQLite, MIT 라이선스)를 fork해서 버그를 고치고 기능을 확장했습니다. 원본 저작권 표시는 [LICENSE](LICENSE)에 그대로 남아 있습니다.
 
-## Entity-Relationship Diagram
+## 실행 방법
 
-[![](https://mermaid.ink/img/pako:eNpNj0EKwyAQRa8is-4J3EljaWlJQyIlCzeiNpFWDUYXIeTuNW0g_av5b4aZPzNIrzRg0KEwogvCcoeyaFvRsqFo_tlVRqFLyVB13ZGwPrmITrc7YTuVIurOhwk9SH08k3rvqNxBBWH0D-lRBjNE4x1itN3WLHAAq4MVRuVs3xAcYq-t5oBzqUR4ceBunRMp-mZyEnAMSR8g-NT1gJ_iPWaXhvXo9ttGlw-540nm?type=png)](https://mermaid.live/edit#pako:eNpNj0EKwyAQRa8is-4J3EljaWlJQyIlCzeiNpFWDUYXIeTuNW0g_av5b4aZPzNIrzRg0KEwogvCcoeyaFvRsqFo_tlVRqFLyVB13ZGwPrmITrc7YTuVIurOhwk9SH08k3rvqNxBBWH0D-lRBjNE4x1itN3WLHAAq4MVRuVs3xAcYq-t5oBzqUR4ceBunRMp-mZyEnAMSR8g-NT1gJ_iPWaXhvXo9ttGlw-540nm)
+Python 3.10 이상이 필요합니다.
 
-## Features
+```bash
+git clone https://github.com/sangmin11112/expense-tracker-kr.git
+cd expense-tracker-kr
+pip install -r requirements.txt
 
-- 📊 **Expense Management:**
-  - Add, edit, and delete expenses with details such as amount, date, category, and notes.
-  - Categorize expenses for better organization and analysis.
-
-- 🗃️ **Data Storage:**
-  - Uses SQLite database to store expense records securely locally.
-  - Provides robust data management capabilities through SQL queries.
-
-- 📅 **Date Filtering:**
-  - Filter expenses by specific dates to view transactions within a specified timeframe.
-
-- 📈 **Expense Analytics:**
-  - Generate summaries and visual representations (charts/graphs) of expenses over time or by category.
-  - Gain insights into spending patterns for informed financial decisions.
-
-- 🎨 **Customizable Interface:**
-  - User-friendly GUI built with Tkinter, offering a responsive and customizable experience.
-
-- 📄 **Export Functionality:**
-
-  - Export detailed expense reports in PDF, CSV, or SQLite formats for comprehensive financial analysis and reporting.
-  - Easily share and archive expense data to facilitate collaboration or record-keeping. 
-
-
-## Future Development
-
-🚀 **Under Development**
-
-The Expense Tracker is continuously evolving with planned features to enhance functionality and user experience:
-
-- **Budget Planning:** Set budgets and receive alerts when nearing or exceeding limits.
-- **Cloud Integration:** Synchronize data across devices and cloud storage for accessibility.
-- **Data Insights:** Incorporate machine learning for predictive analytics and spending behavior analysis.
-- **Multi-user Support:** Enable multiple user profiles with secure login and personalized settings.
-- **Expense Reminders:** Schedule reminders for upcoming bills or recurring expenses.
-- **Localization:** Support for multiple languages and currency formats for global usability.
-
-Stay updated with our roadmap and contribute to shaping the future of Expense Tracker by opening issues or submitting pull requests. Your feedback and ideas are crucial for improving the tool!
-
-## Getting Started
-
-### Prerequisites
-
-- 🐍 Python 3.x installed
-- 🖼️ Tkinter library (usually included with Python installations)
-- 🗄️ SQLite3
-
-### Installation
-
-1. **Clone the repository:**
-   
-```
-   git clone https://github.com/yourusername/expense-tracker.git
-   cd python-env-tool
+cd src
+python main.py            # 내 가계부 (data/my_ledger.db)
+python main.py --sample   # 3개월치 가상 데이터로 둘러보기
 ```
 
-2. **Install dependencies:**
-   
+`--sample`로 실행하면 샘플 데이터의 임시 복사본을 열기 때문에, 이것저것 눌러봐도 `data/sample.db`는 바뀌지 않습니다.
+
+## 주요 기능
+
+| 메뉴 | 기능 |
+| --- | --- |
+| 홈 | 오늘 쓸 수 있는 돈, 이번 달 지출과 예산 진행률, 남은 돈, 카테고리별 지출, 최근 지출, 예산 경고와 고정지출 출금 예정 알림 |
+| 지출 | 입력·수정·삭제, 카테고리·기간·금액으로 검색, 은행·카드 거래내역 불러오기 |
+| 수입 | 용돈·아르바이트·장학금 기록, 이번 달 수입 합계 |
+| 예산 | 월 전체 예산과 카테고리별 예산, 80%·100% 도달 시 경고 |
+| 고정지출 | 매달 나가는 돈을 한 번 등록하면 납부일에 자동 기록, 3일 전 알림 |
+| 리포트 | 지난달과 비교한 한 줄 요약, 카테고리 비교·누적 지출 그래프, A4 PDF 리포트 저장 |
+| 설정 | 카테고리 추가·삭제 |
+
+### 오늘 쓸 수 있는 돈은 이렇게 계산합니다
+
 ```
-   pip install -r requirements.txt
+하루 권장 = (월 예산 − 어제까지 쓴 돈 − 이번 달에 아직 안 나간 고정지출) ÷ 남은 날짜(오늘 포함)
+오늘 쓸 수 있는 돈 = 하루 권장 − 오늘 쓴 돈
 ```
 
+덜 쓴 날이 있으면 다음 날 권장 금액이 올라가고, 많이 쓴 날이 있으면 내려갑니다. 월세처럼 큰 고정지출을 미리 빼 두기 때문에 월말에 돈이 모자라는 일을 줄여 줍니다.
 
-### Usage
+## 원본 대비 변경점
 
-. **Run the application:**
+### 원본의 버그와 한계 수정
+
+원본은 **지출을 추가하는 기본 기능부터 동작하지 않는 상태**였습니다.
+
+| 문제 | 원인 | 수정 |
+| --- | --- | --- |
+| 지출 추가가 항상 실패 | 화면은 `YYYY-MM-DD`로 날짜를 넘기는데 처리 코드는 `MM/DD/YYYY`만 허용 | 날짜 형식을 `YYYY-MM-DD`로 통일. 메모를 필수로 요구하던 검사와 입력칸 초기화 오류도 수정 |
+| 검색 결과가 화면에 안 나옴 | 결과를 표에 그리는 함수를 호출하지 않고, 데이터 칸 순서도 잘못 비교 | 결과 표시 추가, 칸 순서 수정 |
+| 카테고리를 추가하면 항상 오류 창 | 같은 카테고리를 두 곳에서 두 번 저장 | 한 번만 저장하고 다른 쪽은 목록만 새로 읽도록 수정 |
+| 수정·삭제 불가 | 화면에 각 지출의 id를 넘기지 않음 | id를 함께 넘기고 수정·삭제 기능 추가 |
+
+### 기능 추가와 변경
+
+| 파일 | 구분 | 내용 |
+| --- | --- | --- |
+| `src/gui.py` | 원본 수정 | ttk 탭 화면을 customtkinter로 다시 만듦: 왼쪽 메뉴, 홈 대시보드, 밝은 테마, 그래프를 창 안에 표시 |
+| `src/data.py` | 원본 수정 | 수입 테이블, 지출 수정·삭제, 영어 카테고리를 한글로 바꾸는 처리, 개인 데이터와 샘플 데이터 분리 |
+| `src/controller.py` | 원본 수정 | 새 모듈을 화면과 연결, 입력값 검사 공통화 |
+| `src/main.py` | 원본 수정 | `--sample` 실행 옵션, 일부 Mac 환경(Anaconda)에서 customtkinter가 시작하지 못하는 문제 우회 |
+| `src/locale_kr.py` | 추가 | 원화 표시(`8,500원`), 금액 입력(`8,500`/`8500원`), 한글 그래프 폰트 |
+| `src/budget.py` | 추가 | 월·카테고리 예산, 사용률 경고, 하루 권장 지출 계산 |
+| `src/recurring.py` | 추가 | 고정지출 등록, 납부일 자동 기록(같은 달 중복 없음), 출금 예정 계산 |
+| `src/importer.py` | 추가 | 은행·카드 CSV·엑셀 불러오기(비밀번호 걸린 파일 포함), 제목 줄 자동 탐지, 가맹점 이름으로 카테고리 자동 분류, 사용자가 고친 분류 기억, 중복 거래 건너뛰기 |
+| `src/report.py` | 추가 | 월간 리포트: 지난달 비교 문장, 카테고리 비교·누적 지출 그래프, PDF 저장 |
+| `requirements.txt` | 원본 수정 | 깨진 인코딩(UTF-16)을 고치고 실제로 쓰는 패키지만 남김 |
+
+## 화면
+
+| 지출 | 예산 |
+| --- | --- |
+| ![지출](docs/screenshots/expense.png) | ![예산](docs/screenshots/budget.png) |
+| **고정지출** | **리포트** |
+| ![고정지출](docs/screenshots/recurring.png) | ![리포트](docs/screenshots/report.png) |
+
+은행 거래내역 불러오기(국민은행 형식 예시): 출금은 지출로, 입금은 수입으로 나누고 가맹점 이름으로 카테고리를 정합니다.
+
+![거래내역 불러오기](docs/screenshots/import.png)
+
+## 폴더 구조
 
 ```
-    python main.py
+expense-tracker-kr/
+├── src/
+│   ├── main.py         # 실행 진입점
+│   ├── gui.py          # 화면 (customtkinter)
+│   ├── controller.py   # 화면과 데이터 연결, 입력 검사
+│   ├── data.py         # SQLite 저장 (지출·수입·카테고리)
+│   ├── budget.py       # 예산, 하루 권장 지출
+│   ├── recurring.py    # 고정지출 자동 기록
+│   ├── importer.py     # 은행·카드 내역 불러오기, 자동 분류
+│   ├── report.py       # 월간 리포트, PDF
+│   ├── locale_kr.py    # 원화 표시, 한글 폰트
+│   └── preferences.py  # 카테고리 목록 (원본 코드)
+├── data/
+│   ├── sample.db       # 가상 데이터 (2026년 9월~12월)
+│   └── my_ledger.db    # 내 가계부 (처음 실행할 때 생성, git에 올리지 않음)
+├── docs/screenshots/
+└── requirements.txt
 ```
 
+## 개인정보
 
+- 실제 거래가 들어가는 `data/my_ledger.db`는 `.gitignore`에 있어서 GitHub에 올라가지 않습니다.
+- 은행 파일의 비밀번호는 내 컴퓨터에서 파일을 여는 데에만 쓰고 저장하지 않습니다.
+- 저장소의 `data/sample.db`는 직접 만든 가상 데이터입니다.
 
-. **Explore functionalities:**
+## 개발 기록
 
-- 📅 **Filter by Date:** Use date selectors to view expenses within a specific period.
-- 📊 **View Reports:** Analyze expenses with graphical representations.
-- 📝 **Add/Edit Expenses:** Input new expenses or modify existing ones easily.
-- 📄 **Export Reports:** Export detailed expense reports in PDF or CSV formats.
+모든 변경은 기능 단위로 커밋했습니다. 원본 작성자의 마지막 커밋(`23ac929`) 이후가 이 프로젝트에서 바뀐 부분입니다.
 
-## Sequence Diagram
-
-[![](https://mermaid.ink/img/pako:eNrVVstu2zAQ_BWCJwew0bsOAQq3KXIIGqR1TgKEDblSiEikSlJOjSD_XlIPS7Zkq3aUAPHBkLnUzuzMeskXyhRHGlCDfwqUDL8JSDRkoSTuk4O2gokcpCUrg7q_-v1vjtLgbw3sCfW9wOexPUslrVZpeiTbjaOU9qO3GmPUnqQJZRX2pBaXl30WAfnpl5qMpA5VbwGzYg0WB9lXW_qRHkxbSEDuvHrGEuayJkoLz_AI0r4Gh6KLA7Ut92A4_gfQqGJfOTdE4jPBKniWEveQCu6JgOTEwBqbbI6kBZFOJMyWQtkrAQHOoxpoBpkqpJ03ZmzmxBNy32iYFrkVSl4Ms-g0XndlcbTipsV8sZwwJWOhM_Aoh8zpwEzj3JVILWrTSG3Iw2ZbfWmEF-BNjR2XCK6-BuJ9bEzQNjaa2ZQmXQ3z_wBvagW35hCNudLWnGXHD5SoPaEqyScz4a4k7ZsRPkz-G5CQuH9EO5nJzA2LLxoztcaLIy50jpvmNNk5gXZk6UU6Cz2BUwU8aglFsVZZxB_O0HqH4_ipUGcaZ-jHaTNAZs3DNPQ2Pvlpg3Kcb-Xm-1Gu8r-R9IEOXeXledlp0NV1L_dpd59lqvwpMHj5OXHilKl83RJZW_XUI4d5lKhFmXTsLLdpKxw-7fAZENTR8e4E-w6M4HdS0DnN0DWa4O5u_uJfCKl9xAxDGrhHDvoppKF8dfugsOrXRjIaWF3gnGpVJI80iCE17ldRdld9q69XX_8BK2dV6Q?type=png)](https://mermaid.live/edit#pako:eNrVVstu2zAQ_BWCJwew0bsOAQq3KXIIGqR1TgKEDblSiEikSlJOjSD_XlIPS7Zkq3aUAPHBkLnUzuzMeskXyhRHGlCDfwqUDL8JSDRkoSTuk4O2gokcpCUrg7q_-v1vjtLgbw3sCfW9wOexPUslrVZpeiTbjaOU9qO3GmPUnqQJZRX2pBaXl30WAfnpl5qMpA5VbwGzYg0WB9lXW_qRHkxbSEDuvHrGEuayJkoLz_AI0r4Gh6KLA7Ut92A4_gfQqGJfOTdE4jPBKniWEveQCu6JgOTEwBqbbI6kBZFOJMyWQtkrAQHOoxpoBpkqpJ03ZmzmxBNy32iYFrkVSl4Ms-g0XndlcbTipsV8sZwwJWOhM_Aoh8zpwEzj3JVILWrTSG3Iw2ZbfWmEF-BNjR2XCK6-BuJ9bEzQNjaa2ZQmXQ3z_wBvagW35hCNudLWnGXHD5SoPaEqyScz4a4k7ZsRPkz-G5CQuH9EO5nJzA2LLxoztcaLIy50jpvmNNk5gXZk6UU6Cz2BUwU8aglFsVZZxB_O0HqH4_ipUGcaZ-jHaTNAZs3DNPQ2Pvlpg3Kcb-Xm-1Gu8r-R9IEOXeXledlp0NV1L_dpd59lqvwpMHj5OXHilKl83RJZW_XUI4d5lKhFmXTsLLdpKxw-7fAZENTR8e4E-w6M4HdS0DnN0DWa4O5u_uJfCKl9xAxDGrhHDvoppKF8dfugsOrXRjIaWF3gnGpVJI80iCE17ldRdld9q69XX_8BK2dV6Q)
-
-
-
-## Visualizations
-
-### Expense Distribution by Category
-
-![Expense Distribution](data/Figure_1.png)
-
-### Monthly Expenses
-
-![Monthly Expenses](data/Figure_2.png)
-
-## Full Expense Report
-
-For a detailed expense report, view the [PDF report](data/pdf.pdf).
-
-
-
-
-
-## Contributing
-
-Contributions are welcome! Please feel free to open issues or submit pull requests for any improvements or additional features you'd like to see in the Expense Tracker.
-
-## License
-
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+| 주차 | 커밋 |
+| --- | --- |
+| 1주차 | 원본 버그 수정 4건, 한국어화·원화 표시, 지출 수정·삭제, 수입 입력 |
+| 2주차 | customtkinter UI 재설계, 예산·경고·하루 권장 지출, 고정지출 자동 기록 |
+| 3주차 | 은행·카드 내역 불러오기, 개인·샘플 데이터 분리, 월간 리포트, README |
