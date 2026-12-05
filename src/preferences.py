@@ -1,6 +1,6 @@
 import sqlite3
 from tkinter import ttk, messagebox
-from data import DB_FILE
+import data  # read data.DB_FILE at run time: it changes when the sample data is used
 
 class Preferences(ttk.Frame):
     def __init__(self, parent, controller, update_categories):
@@ -19,7 +19,7 @@ class Preferences(ttk.Frame):
 
     def connect_to_database(self):
         try:
-            self.conn = sqlite3.connect(DB_FILE)
+            self.conn = sqlite3.connect(data.DB_FILE)
             self.cursor = self.conn.cursor()
         except sqlite3.Error as e:
             print(f"Error connecting to database: {e}")

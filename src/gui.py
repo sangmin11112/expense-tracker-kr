@@ -319,6 +319,11 @@ class ExpenseTrackerView:
             ctk.CTkLabel(banner, text=("주의  " if state == "warn" else "초과  ") + text, font=font(13, "bold"),
                          text_color=COLOR["warn"] if state == "warn" else COLOR["expense"]).pack(
                 anchor="w", padx=16, pady=8)
+        # an empty CTkFrame keeps a default height of 200px, so hide the box when there is nothing to show
+        if self.alert_box.winfo_children():
+            self.alert_box.grid()
+        else:
+            self.alert_box.grid_remove()
 
         expenses = self.controller.get_expenses()  # (id, amount, category, date, description)
         this_month = date.today().strftime("%Y-%m")

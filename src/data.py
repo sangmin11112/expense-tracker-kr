@@ -1,12 +1,35 @@
 import sqlite3
 import os
+import shutil
+import tempfile
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.backends.backend_pdf
 from tkinter import filedialog
 from locale_kr import CATEGORY_KR
 
-DB_FILE = os.path.join(os.path.dirname(__file__), '..', 'data', 'expenses.db')
+DATA_DIR = os.path.join(os.path.dirname(__file__), '..', 'data')
+USER_DB = os.path.join(DATA_DIR, 'my_ledger.db')      # personal data, never committed (.gitignore)
+SAMPLE_DB = os.path.join(DATA_DIR, 'sample.db')       # 3 months of made-up data for demos
+LEGACY_DB = os.path.join(DATA_DIR, 'expenses.db')     # file name used by the original project
+
+DB_FILE = USER_DB
+
+
+def prepare_user_db():
+    """On first run, carry over data from the original expenses.db if it is there."""
+    if not os.path.exists(USER_DB) and os.path.exists(LEGACY_DB):
+        shutil.copyfile(LEGACY_DB, USER_DB)
+
+
+def use_sample_db():
+    """Open a temporary copy of the sample data, so demos never change sample.db itself."""
+    global DB_FILE
+    handle, path = tempfile.mkstemp(suffix='.db')
+    os.close(handle)
+    shutil.copyfile(SAMPLE_DB, path)
+    DB_FILE = path
+
 
 class ExpenseModel:
     def __init__(self):

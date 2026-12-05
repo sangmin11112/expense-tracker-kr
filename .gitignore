@@ -4,3 +4,7 @@ __pycache__/
 
 # macOS
 .DS_Store
+
+# personal ledger data (real transactions) must never be committed
+data/my_ledger.db
+data/expenses.db
