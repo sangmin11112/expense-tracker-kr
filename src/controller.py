@@ -4,6 +4,7 @@ from tkinter import filedialog
 from data import ExpenseModel
 from budget import BudgetManager, TOTAL
 from recurring import RecurringManager
+import importer
 from datetime import datetime, date
 import sqlite3
 
@@ -12,6 +13,7 @@ class ExpenseTrackerController:
         self.model = ExpenseModel()
         self.budget = BudgetManager(self.model.conn)  # new: monthly budgets
         self.recurring = RecurringManager(self.model.conn)  # new: fixed monthly costs
+        self.merchant_rules = importer.MerchantRules(self.model.conn)  # new: learned categories
         
     def validate_date(self, date_str):
         """
@@ -242,6 +244,36 @@ class ExpenseTrackerController:
 
     def get_upcoming_recurring(self, within=3):
         return self.recurring.upcoming(within=within)
+
+    # ---------- bank / card statement import ----------
+    def read_statement(self, path, password=None):
+        """Parse a statement file; raises importer.PasswordRequired for locked Excel files."""
+        return importer.read_statement(path, password, learned=self.merchant_rules.get())
+
+    def _exists(self, table, amount, day, name):
+        cursor = self.model.cursor
+        cursor.execute(f'SELECT 1 FROM {table} WHERE amount=? AND date=? AND description=?', (amount, day, name))
+        return cursor.fetchone() is not None
+
+    def save_statement(self, items, changed_merchants=()):
+        """Save the checked items, skipping ones already recorded. Returns (saved, skipped)."""
+        saved = skipped = 0
+        for item in items:
+            table = "expenses" if item["kind"] == "지출" else "incomes"
+            if self._exists(table, item["amount"], item["date"], item["name"]):
+                skipped += 1
+                continue
+            if item["kind"] == "지출":
+                self.model.add_expense(item["amount"], item["category"], item["date"], item["name"])
+                if item["category"] not in self.get_categories():
+                    self.add_category(item["category"])
+            else:
+                self.model.add_income(item["amount"], item["category"], item["date"], item["name"])
+            saved += 1
+        # remember categories the user corrected, for next time
+        for merchant, category in changed_merchants:
+            self.merchant_rules.learn(merchant, category)
+        return saved, skipped
 
     def export_to_csv(self, file_path):
         try:

@@ -18,6 +18,8 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from preferences import Preferences
 from locale_kr import format_won, parse_amount
 from budget import level
+from importer import PasswordRequired
+from tkinter import simpledialog
 
 # ---------- look and feel ----------
 ctk.set_appearance_mode("light")
@@ -366,6 +368,8 @@ class ExpenseTrackerView:
     # ================================================================ expenses
     def setup_expense_page(self, page):
         self.page_title(page, "지출", "지출을 기록하고, 검색하고, 고칠 수 있어요.")
+        self.secondary_button(page, "은행·카드 내역 불러오기", self.import_statement, width=170).grid(
+            row=0, column=0, sticky="e")
 
         # --- add form ---
         form = self.card(page, row=2, column=0)
@@ -542,6 +546,111 @@ class ExpenseTrackerView:
         self.secondary_button(buttons, "취소", dialog.destroy, width=80).pack(side="left", padx=4)
         self.primary_button(buttons, "저장", save, width=80).pack(side="left", padx=4)
         dialog.after(100, dialog.grab_set)  # block the main window until the dialog closes
+
+    # ================================================================ statement import
+    def import_statement(self):
+        path = filedialog.askopenfilename(title="거래내역 파일 선택",
+                                          filetypes=[("거래내역", "*.xlsx *.xls *.csv"), ("모든 파일", "*.*")])
+        if not path:
+            return
+        password = None
+        while True:
+            try:
+                items = self.controller.read_statement(path, password)
+                break
+            except PasswordRequired:
+                # the password is used only to open the file on this computer; it is never saved
+                password = simpledialog.askstring("비밀번호", "파일이 잠겨 있어요. 파일 비밀번호를 입력하세요.\n"
+                                                  "(은행 파일은 보통 생년월일 6자리)", show="*", parent=self.root)
+                if not password:
+                    return
+            except ValueError as e:
+                if "비밀번호" in str(e):
+                    messagebox.showerror("오류", str(e))
+                    password = None
+                    continue
+                messagebox.showerror("오류", str(e))
+                return
+        if not items:
+            messagebox.showinfo("안내", "불러올 거래가 없어요.")
+            return
+        self.show_import_preview(items)
+
+    def show_import_preview(self, items):
+        dialog = ctk.CTkToplevel(self.root)
+        dialog.title("거래내역 불러오기")
+        dialog.geometry("860x560")
+        dialog.configure(fg_color=COLOR["bg"])
+        dialog.transient(self.root)
+
+        n_out = sum(1 for i in items if i["kind"] == "지출")
+        ctk.CTkLabel(dialog, text=f"거래 {len(items)}건을 찾았어요 (지출 {n_out}건 · 수입 {len(items) - n_out}건)",
+                     font=font(17, "bold"), text_color=COLOR["text"]).pack(anchor="w", padx=20, pady=(16, 2))
+        ctk.CTkLabel(dialog, text="카테고리는 가게 이름으로 자동 분류했어요. '포함' 칸을 클릭하면 제외할 수 있어요. "
+                                  "\n카테고리를 바꾸면 다음부터 그 가게는 그 카테고리로 분류돼요.",
+                     font=font(12), text_color=COLOR["muted"]).pack(anchor="w", padx=20, pady=(0, 10))
+
+        table = ctk.CTkFrame(dialog, fg_color=COLOR["card"], corner_radius=12)
+        table.pack(fill="both", expand=True, padx=20)
+        holder, tree = self.make_table(table, ("포함", "날짜", "구분", "내용", "금액", "카테고리"),
+                                       (50, 100, 60, 260, 110, 110))
+        holder.pack(fill="both", expand=True, padx=8, pady=8)
+        included = [True] * len(items)
+        original = [item["category"] for item in items]
+
+        def render(index):
+            item = items[index]
+            tree.item(str(index), values=("✓" if included[index] else "", item["date"], item["kind"],
+                                          item["name"], format_won(item["amount"]), item["category"]))
+
+        for index, item in enumerate(items):
+            tree.insert("", tk.END, iid=str(index), values=())
+            render(index)
+
+        def toggle(event):
+            row = tree.identify_row(event.y)
+            if row and tree.identify_column(event.x) == "#1":  # click on the 포함 column
+                included[int(row)] = not included[int(row)]
+                render(int(row))
+        tree.bind("<Button-1>", toggle, add="+")
+
+        bottom = ctk.CTkFrame(dialog, fg_color="transparent")
+        bottom.pack(fill="x", padx=20, pady=14)
+        ctk.CTkLabel(bottom, text="선택한 행의 카테고리", font=font(13), text_color=COLOR["muted"]).pack(side="left")
+        expense_categories = self.controller.get_categories()
+        category_menu = self.option(bottom, expense_categories, width=120)
+        category_menu.pack(side="left", padx=8)
+
+        def change_category():
+            for row in tree.selection():
+                index = int(row)
+                if items[index]["kind"] == "지출":
+                    new = category_menu.get()
+                    # same merchant elsewhere in this file gets the same category
+                    for j, other in enumerate(items):
+                        if other["kind"] == "지출" and other["name"] == items[index]["name"]:
+                            other["category"] = new
+                            render(j)
+        self.secondary_button(bottom, "바꾸기", change_category, width=70).pack(side="left")
+
+        def save():
+            chosen = [item for item, keep in zip(items, included) if keep]
+            changed = {(item["name"], item["category"]) for item, before in zip(items, original)
+                       if item["kind"] == "지출" and item["category"] != before}
+            before_alerts = self.controller.get_budget_alerts()
+            saved, skipped = self.controller.save_statement(chosen, changed)
+            dialog.destroy()
+            self.update_categories()
+            self.refresh_all()
+            message = f"{saved}건을 기록했어요."
+            if skipped:
+                message += f"\n이미 기록된 {skipped}건은 건너뛰었어요."
+            messagebox.showinfo("불러오기 완료", message)
+            self.warn_if_budget_crossed(before_alerts)
+
+        self.primary_button(bottom, "불러오기", save, width=100).pack(side="right")
+        self.secondary_button(bottom, "취소", dialog.destroy, width=70).pack(side="right", padx=8)
+        dialog.after(100, dialog.grab_set)
 
     # ================================================================ income
     INCOME_SOURCES = ["용돈", "아르바이트", "장학금", "기타"]
