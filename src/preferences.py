@@ -44,26 +44,16 @@ class Preferences(ttk.Frame):
             messagebox.showerror("Database Error", f"Error loading categories from database: {e}")
 
     def add_category(self, category):
-        try:
-            self.cursor.execute('INSERT INTO categories (name) VALUES (?)', (category,))
-            self.conn.commit()
-            self.load_categories_from_db()
-            self.update_categories()
-        except sqlite3.IntegrityError:
+        # The controller has already saved the category, so inserting it again here
+        # always raised IntegrityError. Only warn when it existed before, then refresh.
+        if category in self.categories:
             messagebox.showerror("오류", "이미 있는 카테고리입니다.")
-        except sqlite3.Error as e:
-            print(f"Error adding category: {e}")
-            messagebox.showerror("Database Error", f"Error adding category: {e}")
+            return
+        self.load_categories_from_db()
 
     def remove_category(self, category):
-        try:
-            self.cursor.execute('DELETE FROM categories WHERE name=?', (category,))
-            self.conn.commit()
-            self.load_categories_from_db()
-            self.update_categories()
-        except sqlite3.Error as e:
-            print(f"Error removing category: {e}")
-            messagebox.showerror("Database Error", f"Error removing category: {e}")
+        # The controller has already deleted it; just refresh the cached list
+        self.load_categories_from_db()
 
     def setup_ui(self):
         ttk.Label(self, text="Preferences Panel").pack(padx=10, pady=10)
