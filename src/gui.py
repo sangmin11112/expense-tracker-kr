@@ -31,15 +31,92 @@ class ExpenseTrackerView:
         self.tabs = ttk.Notebook(self.root)
         self.tabs.grid(row=0, column=0, sticky=(tk.W, tk.E))
 
-        tab_names = ["지출 입력", "지출 내역", "검색", "리포트"]
+        tab_names = ["지출 입력", "지출 내역", "수입", "검색", "리포트"]
         tab_frames = [ttk.Frame(self.tabs) for _ in range(len(tab_names))]
         for frame, name in zip(tab_frames, tab_names):
             self.tabs.add(frame, text=name)
 
         self.setup_add_expense_form(tab_frames[0])
+        self.setup_income_tab(tab_frames[2])  # before the expense table, which refreshes the summary
         self.setup_expense_table(tab_frames[1])
-        self.setup_filter_form(tab_frames[2])
-        self.setup_report_form(tab_frames[3])
+        self.setup_filter_form(tab_frames[3])
+        self.setup_report_form(tab_frames[4])
+
+    # ---------- income tab (new) ----------
+    INCOME_SOURCES = ["용돈", "아르바이트", "장학금", "기타"]
+
+    def setup_income_tab(self, frame):
+        # This month's summary: income, expense, balance
+        self.summary_label = ttk.Label(frame, text="", font=("", 13, "bold"))
+        self.summary_label.grid(row=0, column=0, columnspan=4, sticky=tk.W, padx=10, pady=(10, 5))
+
+        ttk.Label(frame, text="금액(원):").grid(row=1, column=0, sticky=tk.W, padx=10, pady=5)
+        self.income_amount_entry = ttk.Entry(frame, width=16)
+        self.income_amount_entry.grid(row=1, column=1, sticky=tk.W, padx=10, pady=5)
+
+        ttk.Label(frame, text="항목:").grid(row=1, column=2, sticky=tk.W, padx=10, pady=5)
+        # Combobox: pick a common source or type a new one
+        self.income_source = ttk.Combobox(frame, values=self.INCOME_SOURCES, width=12)
+        self.income_source.set(self.INCOME_SOURCES[0])
+        self.income_source.grid(row=1, column=3, sticky=tk.W, padx=10, pady=5)
+
+        ttk.Label(frame, text="날짜:").grid(row=2, column=0, sticky=tk.W, padx=10, pady=5)
+        self.income_date_entry = DateEntry(frame, width=12, locale='ko_KR', date_pattern='yyyy-mm-dd')
+        self.income_date_entry.grid(row=2, column=1, sticky=tk.W, padx=10, pady=5)
+
+        ttk.Label(frame, text="메모:").grid(row=2, column=2, sticky=tk.W, padx=10, pady=5)
+        self.income_desc_entry = ttk.Entry(frame, width=16)
+        self.income_desc_entry.grid(row=2, column=3, sticky=tk.W, padx=10, pady=5)
+
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=3, column=0, columnspan=4, pady=5)
+        ttk.Button(buttons, text="수입 추가", command=self.add_income).grid(row=0, column=0, padx=5)
+        ttk.Button(buttons, text="선택 삭제", command=self.delete_selected_income).grid(row=0, column=1, padx=5)
+
+        columns = ('금액', '항목', '날짜', '메모')
+        self.income_tree = ttk.Treeview(frame, columns=columns, show='headings', height=7)
+        for col in columns:
+            self.income_tree.heading(col, text=col)
+            self.income_tree.column(col, minwidth=0, width=110)
+        self.income_tree.grid(row=4, column=0, columnspan=4, sticky=(tk.W, tk.E), padx=10, pady=5)
+
+        self.load_incomes()
+
+    def refresh_summary(self):
+        income, expense, balance = self.controller.get_month_summary()
+        month = datetime.today().month
+        self.summary_label.config(
+            text=f"{month}월  수입 {format_won(income)}  ·  지출 {format_won(expense)}  ·  잔액 {format_won(balance)}")
+
+    def load_incomes(self):
+        for item in self.income_tree.get_children():
+            self.income_tree.delete(item)
+        for income_id, amount, source, date, description in self.controller.get_incomes():
+            self.income_tree.insert("", tk.END, iid=str(income_id),
+                                    values=(format_won(amount), source, date, description))
+        self.refresh_summary()
+
+    def add_income(self):
+        try:
+            amount = parse_amount(self.income_amount_entry.get())
+            source = self.income_source.get().strip()
+            date = self.income_date_entry.get_date().strftime("%Y-%m-%d")
+            self.controller.add_income(amount, source, date, self.income_desc_entry.get().strip())
+        except ValueError as e:
+            messagebox.showerror("오류", str(e))
+            return
+        self.income_amount_entry.delete(0, tk.END)
+        self.income_desc_entry.delete(0, tk.END)
+        self.load_incomes()
+
+    def delete_selected_income(self):
+        selection = self.income_tree.selection()
+        if not selection:
+            messagebox.showwarning("안내", "목록에서 수입을 먼저 선택하세요.")
+            return
+        if messagebox.askyesno("삭제 확인", "선택한 수입을 삭제할까요?"):
+            self.controller.delete_income(int(selection[0]))
+            self.load_incomes()
 
     def setup_add_expense_form(self, frame):
         field_width = 16  # Width for all fields (Amount, Category, Date)
@@ -334,6 +411,7 @@ class ExpenseTrackerView:
         children = self.tree.get_children()
         if children:
             self.tree.see(children[-1])  # scroll to the newest entry
+        self.refresh_summary()  # expenses changed, so update this month's balance
 
     def _selected_expense_id(self):
         selection = self.tree.selection()

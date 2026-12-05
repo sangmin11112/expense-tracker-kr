@@ -30,6 +30,14 @@ class ExpenseModel:
             self.cursor.execute('''CREATE TABLE IF NOT EXISTS categories (
                                     id INTEGER PRIMARY KEY,
                                     name TEXT UNIQUE)''')
+
+            # New: income records (allowance, part-time job, scholarship, ...)
+            self.cursor.execute('''CREATE TABLE IF NOT EXISTS incomes (
+                                    id INTEGER PRIMARY KEY,
+                                    amount REAL,
+                                    source TEXT,
+                                    date TEXT,
+                                    description TEXT)''')
             self.conn.commit()
         except sqlite3.Error as e:
             print(f"Error creating tables: {e}")
@@ -162,6 +170,29 @@ class ExpenseModel:
             print(f"Data exported to {file_path} successfully.")
         except sqlite3.Error as e:
             print(f"Error exporting to SQLite: {e}")
+
+    # ---------- incomes ----------
+    def add_income(self, amount, source, date, description):
+        self.cursor.execute('INSERT INTO incomes (amount, source, date, description) VALUES (?, ?, ?, ?)',
+                            (amount, source, date, description))
+        self.conn.commit()
+
+    def get_incomes(self):
+        self.cursor.execute('SELECT id, amount, source, date, description FROM incomes ORDER BY date, id')
+        return self.cursor.fetchall()
+
+    def delete_income(self, income_id):
+        self.cursor.execute('DELETE FROM incomes WHERE id=?', (income_id,))
+        self.conn.commit()
+
+    def get_month_totals(self, year_month):
+        """Total income and expense for one month, e.g. year_month='2026-12'."""
+        like = f"{year_month}-%"
+        self.cursor.execute('SELECT COALESCE(SUM(amount), 0) FROM incomes WHERE date LIKE ?', (like,))
+        income = self.cursor.fetchone()[0]
+        self.cursor.execute('SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE date LIKE ?', (like,))
+        expense = self.cursor.fetchone()[0]
+        return income, expense
 
     def close_connection(self):
         try:

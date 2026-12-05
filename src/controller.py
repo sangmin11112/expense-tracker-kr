@@ -173,6 +173,23 @@ class ExpenseTrackerController:
         except Exception as e:
             print(f"Error plotting monthly expenses: {e}")
 
+    # ---------- incomes ----------
+    def add_income(self, amount, source, date_str, description):
+        amount, date = self._validate_expense(amount, source, date_str)  # same rules as expenses
+        self.model.add_income(amount, source, date, description)
+
+    def get_incomes(self):
+        return self.model.get_incomes()
+
+    def delete_income(self, income_id):
+        self.model.delete_income(income_id)
+
+    def get_month_summary(self, year_month=None):
+        """(income, expense, balance) for a month; defaults to the current month."""
+        year_month = year_month or datetime.today().strftime("%Y-%m")
+        income, expense = self.model.get_month_totals(year_month)
+        return income, expense, income - expense
+
     def export_to_csv(self, file_path):
         try:
             return self.model.export_to_csv(file_path)
