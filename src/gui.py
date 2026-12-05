@@ -8,11 +8,12 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from ttkthemes import ThemedStyle
 import sv_ttk
+from locale_kr import format_won, parse_amount
 
 class ExpenseTrackerView:
     def __init__(self, root, controller):
         self.root = root
-        self.root.title("Expense Tracker")
+        self.root.title("자취생 가계부")
         self.controller = controller
 
         self.style = ThemedStyle(self.root)
@@ -30,7 +31,7 @@ class ExpenseTrackerView:
         self.tabs = ttk.Notebook(self.root)
         self.tabs.grid(row=0, column=0, sticky=(tk.W, tk.E))
 
-        tab_names = ["Add Expense", "View Expenses", "Filter Expenses", "Reports"]
+        tab_names = ["지출 입력", "지출 내역", "검색", "리포트"]
         tab_frames = [ttk.Frame(self.tabs) for _ in range(len(tab_names))]
         for frame, name in zip(tab_frames, tab_names):
             self.tabs.add(frame, text=name)
@@ -43,30 +44,36 @@ class ExpenseTrackerView:
     def setup_add_expense_form(self, frame):
         field_width = 16  # Width for all fields (Amount, Category, Date)
 
-        ttk.Label(frame, text="Amount:").grid(row=0, column=0, sticky=tk.W, padx=10, pady=5)
+        ttk.Label(frame, text="금액(원):").grid(row=0, column=0, sticky=tk.W, padx=10, pady=5)
         self.amount_entry = ttk.Entry(frame, width=field_width)
         self.amount_entry.grid(row=0, column=1, sticky=tk.W, padx=10, pady=5)
 
-        ttk.Label(frame, text="Category:").grid(row=1, column=0, sticky=tk.W, padx=10, pady=5)
+        ttk.Label(frame, text="카테고리:").grid(row=1, column=0, sticky=tk.W, padx=10, pady=5)
         self.category_var = tk.StringVar()
-        self.category_menu = ttk.OptionMenu(frame, self.category_var, "", *self.controller.get_categories())
+        categories = self.controller.get_categories()
+        # Pre-select the first category so the user does not start with an empty choice
+        self.category_menu = ttk.OptionMenu(frame, self.category_var, categories[0] if categories else "", *categories)
         self.category_menu.config(width=13)
         self.category_menu.grid(row=1, column=1, sticky=tk.W, padx=10, pady=5)
 
-        ttk.Label(frame, text="Date:").grid(row=2, column=0, sticky=tk.W, padx=10, pady=5)
+        ttk.Label(frame, text="날짜:").grid(row=2, column=0, sticky=tk.W, padx=10, pady=5)
         self.date_entry = DateEntry(frame, width=12, background='darkblue',
-                                    foreground='white', borderwidth=2)
+                                    foreground='white', borderwidth=2,
+                                    locale='ko_KR', date_pattern='yyyy-mm-dd')
         self.date_entry.grid(row=2, column=1, sticky=tk.W, padx=10, pady=5)
 
-        ttk.Label(frame, text="Description:").grid(row=3, column=0, sticky=tk.W, padx=10, pady=10)
-        self.description_entry = tk.Text(frame, width=18, height=2)
+        ttk.Label(frame, text="메모:").grid(row=3, column=0, sticky=tk.W, padx=10, pady=10)
+        # tk.Text is not styled by the dark theme, so give it visible colors explicitly
+        self.description_entry = tk.Text(frame, width=18, height=2, bg="#2b2b2b", fg="white",
+                                         insertbackground="white", relief=tk.FLAT,
+                                         highlightthickness=1, highlightbackground="#555555")
         self.description_entry.grid(row=3, column=1, sticky=tk.W, padx=10, pady=10)
 
-        self.add_button = ttk.Button(frame, text="Add Expense", command=self.add_expense)
+        self.add_button = ttk.Button(frame, text="지출 추가", command=self.add_expense)
         self.add_button.grid(row=4, columnspan=2, pady=10)
 
     def setup_expense_table(self, frame):
-        columns = ('Amount', 'Category', 'Date', 'Description')
+        columns = ('금액', '카테고리', '날짜', '메모')
         self.tree = ttk.Treeview(frame, columns=columns, show='headings')
 
         for col in columns:
@@ -76,38 +83,42 @@ class ExpenseTrackerView:
         self.tree.grid(row=0, column=0, sticky=(tk.W, tk.E))
         frame.columnconfigure(0, weight=1)
 
-        self.load_button = ttk.Button(frame, text="Load Expenses", command=self.load_expenses)
+        self.load_button = ttk.Button(frame, text="새로고침", command=self.load_expenses)
         self.load_button.grid(row=1, column=0, pady=10)
 
     def setup_filter_form(self, frame):
         # Category filter
-        ttk.Label(frame, text="Category:").grid(row=0, column=0, sticky=tk.W)
+        ttk.Label(frame, text="카테고리:").grid(row=0, column=0, sticky=tk.W)
         self.filter_category_var = tk.StringVar(value="All")
         # "All" must also be in the option list so it can be chosen again after picking a category
         self.filter_category_menu = ttk.OptionMenu(frame, self.filter_category_var, "All", "All", *self.controller.get_categories())
+        self.filter_category_var.set("전체")
+        self.filter_category_menu['menu'].entryconfigure(0, label="전체", command=tk._setit(self.filter_category_var, "전체"))
         self.filter_category_menu.grid(row=0, column=1, sticky=(tk.W, tk.E))
 
         # Date range filter
-        ttk.Label(frame, text="Date Range:").grid(row=0, column=2, sticky=tk.W)
-        self.start_date_entry = DateEntry(frame, width=12, background='darkblue', foreground='white', borderwidth=2)
+        ttk.Label(frame, text="기간:").grid(row=0, column=2, sticky=tk.W)
+        self.start_date_entry = DateEntry(frame, width=12, background='darkblue', foreground='white', borderwidth=2,
+                                          locale='ko_KR', date_pattern='yyyy-mm-dd')
         self.start_date_entry.set_date(datetime.today().replace(day=1))  # default: first day of this month
         self.start_date_entry.grid(row=0, column=3, sticky=(tk.W, tk.E))
-        self.end_date_entry = DateEntry(frame, width=12, background='darkblue', foreground='white', borderwidth=2)
+        self.end_date_entry = DateEntry(frame, width=12, background='darkblue', foreground='white', borderwidth=2,
+                                        locale='ko_KR', date_pattern='yyyy-mm-dd')
         self.end_date_entry.grid(row=0, column=4, sticky=(tk.W, tk.E))
 
         # Amount range filter
-        ttk.Label(frame, text="Amount Range:").grid(row=1, column=0, sticky=tk.W)
+        ttk.Label(frame, text="금액 범위(원):").grid(row=1, column=0, sticky=tk.W)
         self.min_amount_entry = ttk.Entry(frame, width=10)
         self.min_amount_entry.grid(row=1, column=1, sticky=(tk.W, tk.E))
         self.max_amount_entry = ttk.Entry(frame, width=10)
         self.max_amount_entry.grid(row=1, column=2, sticky=(tk.W, tk.E))
 
         # Filter button
-        self.filter_button = ttk.Button(frame, text="Filter", command=self.filter_expenses)
+        self.filter_button = ttk.Button(frame, text="검색", command=self.filter_expenses)
         self.filter_button.grid(row=1, column=4, padx=10, pady=5, sticky=tk.W)
 
         # Treeview for displaying filtered expenses
-        columns = ('Amount', 'Category', 'Date', 'Description')
+        columns = ('금액', '카테고리', '날짜', '메모')
         self.filtered_tree = ttk.Treeview(frame, columns=columns, show='headings')
 
         for col in columns:
@@ -120,10 +131,10 @@ class ExpenseTrackerView:
         self.report_frame = ttk.Frame(frame, padding="10")
         self.report_frame.grid(row=4, column=0, sticky=(tk.W, tk.E))
 
-        self.pie_chart_button = ttk.Button(self.report_frame, text="Expense Distribution", command=self.plot_expense_distribution)
+        self.pie_chart_button = ttk.Button(self.report_frame, text="카테고리별 지출", command=self.plot_expense_distribution)
         self.pie_chart_button.grid(row=0, column=0, padx=10)
 
-        self.bar_chart_button = ttk.Button(self.report_frame, text="Monthly Expenses", command=self.plot_monthly_expenses)
+        self.bar_chart_button = ttk.Button(self.report_frame, text="월별 지출", command=self.plot_monthly_expenses)
         self.bar_chart_button.grid(row=0, column=1, padx=10)
 
     def plot_expense_distribution(self):
@@ -132,16 +143,18 @@ class ExpenseTrackerView:
             df = pd.DataFrame(expenses, columns=['id', 'Amount', 'Category', 'Date', 'Description'])
             category_expenses = df.groupby('Category')['Amount'].sum()
 
-            # Configure Matplotlib for dark theme
+            # Configure Matplotlib for dark theme (keep the Korean font after changing style)
+            font = plt.rcParams['font.family']
             plt.style.use('bmh')
-            
+            plt.rcParams['font.family'] = font
+
             plt.figure(figsize=(8, 6))
             plt.pie(category_expenses, labels=category_expenses.index, autopct='%1.1f%%', startangle=140)
             plt.axis('equal')
-            plt.title('Expense Distribution by Category')
+            plt.title('카테고리별 지출 비율')
             plt.show()
         except Exception as e:
-            messagebox.showerror("Error", f"Error plotting expense distribution: {e}")
+            messagebox.showerror("오류", f"그래프를 그리는 중 오류가 발생했습니다: {e}")
 
     def plot_monthly_expenses(self):
         try:
@@ -151,35 +164,37 @@ class ExpenseTrackerView:
             df['Month'] = df['Date'].dt.to_period('M')
             monthly_expenses = df.groupby('Month')['Amount'].sum()
 
-            # Configure Matplotlib for dark theme
+            # Configure Matplotlib for dark theme (keep the Korean font after changing style)
+            font = plt.rcParams['font.family']
             plt.style.use('bmh')
-            
+            plt.rcParams['font.family'] = font
+
             plt.figure(figsize=(10, 6))
             plt.bar(monthly_expenses.index.astype(str), monthly_expenses.values)
-            plt.xlabel('Month')
-            plt.ylabel('Total Expenses')
-            plt.title('Monthly Expenses')
+            plt.xlabel('월')
+            plt.ylabel('지출 합계(원)')
+            plt.title('월별 지출')
             plt.xticks(rotation=45)
             plt.tight_layout()
             plt.show()
         except Exception as e:
-            messagebox.showerror("Error", f"Error plotting monthly expenses: {e}")
+            messagebox.showerror("오류", f"그래프를 그리는 중 오류가 발생했습니다: {e}")
 
 
     def setup_settings_tab(self):
         settings_frame = ttk.Frame(self.tabs)
-        self.tabs.add(settings_frame, text="Settings")
+        self.tabs.add(settings_frame, text="설정")
 
-        ttk.Label(settings_frame, text="Add New Category:").grid(row=0, column=0, sticky=tk.W)
+        ttk.Label(settings_frame, text="새 카테고리:").grid(row=0, column=0, sticky=tk.W)
         self.new_category_entry = ttk.Entry(settings_frame, width=25)
         self.new_category_entry.grid(row=0, column=1, sticky=(tk.W, tk.E))
-        self.add_category_button = ttk.Button(settings_frame, text="Add", command=self.add_new_category)
+        self.add_category_button = ttk.Button(settings_frame, text="추가", command=self.add_new_category)
         self.add_category_button.grid(row=0, column=2, padx=10)
 
         self.category_listbox = tk.Listbox(settings_frame, selectmode=tk.SINGLE)
         self.category_listbox.grid(row=1, column=0, columnspan=2, sticky=(tk.W, tk.E))
 
-        self.remove_category_button = ttk.Button(settings_frame, text="Remove", command=self.remove_category)
+        self.remove_category_button = ttk.Button(settings_frame, text="삭제", command=self.remove_category)
         self.remove_category_button.grid(row=1, column=2, padx=10)
 
     def update_category_menu(self, frame=None):
@@ -203,7 +218,8 @@ class ExpenseTrackerView:
 
     def clear_entries(self):
         self.amount_entry.delete(0, tk.END)
-        self.category_var.set('')
+        categories = self.controller.get_categories()
+        self.category_var.set(categories[0] if categories else '')
         self.date_entry.set_date(datetime.today())  # reset to today instead of leaving it empty
         self.description_entry.delete("1.0", tk.END)  # Text widget uses line.column indexes
 
@@ -216,14 +232,14 @@ class ExpenseTrackerView:
             self.filtered_tree.delete(item)
 
     def setup_export_buttons(self):
-        ttk.Label(self.root, text="Export Data:").grid(row=1, column=0, pady=10)
-        self.export_csv_button = ttk.Button(self.root, text="Export to CSV", command=self.export_to_csv)
+        ttk.Label(self.root, text="내보내기:").grid(row=1, column=0, pady=10)
+        self.export_csv_button = ttk.Button(self.root, text="CSV로 내보내기", command=self.export_to_csv)
         self.export_csv_button.grid(row=1, column=0, padx=10, sticky=tk.W)
 
-        self.export_pdf_button = ttk.Button(self.root, text="Export to PDF", command=self.export_to_pdf)
+        self.export_pdf_button = ttk.Button(self.root, text="PDF로 내보내기", command=self.export_to_pdf)
         self.export_pdf_button.grid(row=1, column=0, padx=10, sticky=tk.E)
 
-        self.export_sqlite_button = ttk.Button(self.root, text="Export to SQLite", command=self.export_to_sqlite)
+        self.export_sqlite_button = ttk.Button(self.root, text="DB로 내보내기", command=self.export_to_sqlite)
         self.export_sqlite_button.grid(row=1, column=0, padx=10)
 
     def export_to_csv(self):
@@ -231,27 +247,27 @@ class ExpenseTrackerView:
         if file_path:
             try:
                 self.controller.export_to_csv(file_path)
-                messagebox.showinfo("Success", f"Data exported to {file_path} successfully!")
+                messagebox.showinfo("완료", f"{file_path}에 저장했습니다.")
             except Exception as e:
-                messagebox.showerror("Error", f"Error exporting to CSV: {e}")
+                messagebox.showerror("오류", f"CSV로 내보내는 중 오류가 발생했습니다: {e}")
 
     def export_to_pdf(self):
         file_path = filedialog.asksaveasfilename(defaultextension=".pdf", filetypes=[("PDF files", "*.pdf")])
         if file_path:
             try:
                 self.controller.export_to_pdf(file_path)
-                messagebox.showinfo("Success", f"Data exported to {file_path} successfully!")
+                messagebox.showinfo("완료", f"{file_path}에 저장했습니다.")
             except Exception as e:
-                messagebox.showerror("Error", f"Error exporting to PDF: {e}")
+                messagebox.showerror("오류", f"PDF로 내보내는 중 오류가 발생했습니다: {e}")
 
     def export_to_sqlite(self):
         file_path = filedialog.asksaveasfilename(defaultextension=".db", filetypes=[("SQLite files", "*.db")])
         if file_path:
             try:
                 self.controller.export_to_sqlite(file_path)
-                messagebox.showinfo("Success", f"Data exported to {file_path} successfully!")
+                messagebox.showinfo("완료", f"{file_path}에 저장했습니다.")
             except Exception as e:
-                messagebox.showerror("Error", f"Error exporting to SQLite: {e}")
+                messagebox.showerror("오류", f"DB로 내보내는 중 오류가 발생했습니다: {e}")
 
     def add_new_category(self):
         category = self.new_category_entry.get().strip()
@@ -285,29 +301,31 @@ class ExpenseTrackerView:
             # Validate inputs
             # Description is optional; amount, category and date are required
             if not (amount and category and date):
-                raise ValueError("All fields except description are required.")
+                raise ValueError("메모를 제외한 모든 항목을 입력하세요.")
 
-            amount = float(amount)  # Convert amount to float
+            amount = parse_amount(amount)  # accepts '8,500' or '8500원'
 
             # Add expense using controller
             self.controller.add_expense(amount, category, date, description)
-            messagebox.showinfo("Success", "Expense added successfully!")
+            messagebox.showinfo("완료", f"{category} {format_won(amount)} 지출을 추가했습니다.")
             self.clear_entries()
             self.load_expenses()
         except ValueError as ve:
-            messagebox.showerror("Error", str(ve))
+            messagebox.showerror("오류", str(ve))
         except Exception as e:
-            messagebox.showerror("Error", f"Error adding expense: {e}")
+            messagebox.showerror("오류", f"지출을 추가하는 중 오류가 발생했습니다: {e}")
                 
 
     def load_expenses(self):
         self.clear_tree()
         expenses = self.controller.get_expenses()
-        for expense in expenses:
-            self.tree.insert("", tk.END, values=expense)
+        for amount, category, date, description in expenses:
+            self.tree.insert("", tk.END, values=(format_won(amount), category, date, description))
 
     def filter_expenses(self):
         category = self.filter_category_var.get()
+        if category == "전체":
+            category = "All"
         start_date = self.start_date_entry.get_date().strftime('%Y-%m-%d')
         end_date = self.end_date_entry.get_date().strftime('%Y-%m-%d')
         min_amount = self.min_amount_entry.get()
@@ -332,14 +350,14 @@ class ExpenseTrackerView:
             self.display_filtered_expenses(filtered_expenses)
 
         except ValueError as e:
-            messagebox.showerror("Error", f"Invalid filter value: {e}")
+            messagebox.showerror("오류", f"검색 조건이 올바르지 않습니다: {e}")
 
         except Exception as e:
-            messagebox.showerror("Error", f"Error filtering expenses: {e}")
+            messagebox.showerror("오류", f"검색 중 오류가 발생했습니다: {e}")
 
     def display_filtered_expenses(self, expenses):
         self.clear_filtered_tree()
-        for expense in expenses:
-            self.filtered_tree.insert("", tk.END, values=expense)
+        for amount, category, date, description in expenses:
+            self.filtered_tree.insert("", tk.END, values=(format_won(amount), category, date, description))
 
 

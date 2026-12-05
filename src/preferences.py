@@ -50,7 +50,7 @@ class Preferences(ttk.Frame):
             self.load_categories_from_db()
             self.update_categories()
         except sqlite3.IntegrityError:
-            messagebox.showerror("Integrity Error", "Category already exists!")
+            messagebox.showerror("오류", "이미 있는 카테고리입니다.")
         except sqlite3.Error as e:
             print(f"Error adding category: {e}")
             messagebox.showerror("Database Error", f"Error adding category: {e}")

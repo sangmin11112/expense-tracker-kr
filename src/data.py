@@ -4,6 +4,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.backends.backend_pdf
 from tkinter import filedialog
+from locale_kr import CATEGORY_KR
 
 DB_FILE = os.path.join(os.path.dirname(__file__), '..', 'data', 'expenses.db')
 
@@ -13,6 +14,7 @@ class ExpenseModel:
             self.conn = sqlite3.connect(DB_FILE)
             self.cursor = self.conn.cursor()
             self.create_tables_if_not_exist()
+            self.translate_categories_to_korean()
         except sqlite3.Error as e:
             print(f"Error connecting to SQLite database: {e}")
 
@@ -31,6 +33,20 @@ class ExpenseModel:
             self.conn.commit()
         except sqlite3.Error as e:
             print(f"Error creating tables: {e}")
+
+    def translate_categories_to_korean(self):
+        """Rename the original English categories to Korean in both tables (runs once)."""
+        try:
+            for eng, kor in CATEGORY_KR.items():
+                self.cursor.execute('SELECT 1 FROM categories WHERE name=?', (kor,))
+                if self.cursor.fetchone():
+                    self.cursor.execute('DELETE FROM categories WHERE name=?', (eng,))
+                else:
+                    self.cursor.execute('UPDATE categories SET name=? WHERE name=?', (kor, eng))
+                self.cursor.execute('UPDATE expenses SET category=? WHERE category=?', (kor, eng))
+            self.conn.commit()
+        except sqlite3.Error as e:
+            print(f"Error translating categories: {e}")
 
     def add_expense(self, amount, category, date, description):
         try:
@@ -85,8 +101,8 @@ class ExpenseModel:
             self.cursor.execute('SELECT * FROM expenses')
             rows = self.cursor.fetchall()
 
-            df = pd.DataFrame(rows, columns=['id', 'amount', 'category', 'date', 'description'])
-            df.to_csv(file_path, index=False)
+            df = pd.DataFrame(rows, columns=['번호', '금액', '카테고리', '날짜', '메모'])
+            df.to_csv(file_path, index=False, encoding='utf-8-sig')  # utf-8-sig so Excel shows Korean
             print(f"Data exported to {file_path} successfully.")
         except sqlite3.Error as e:
             print(f"Error exporting to CSV: {e}")
@@ -96,7 +112,8 @@ class ExpenseModel:
             self.cursor.execute('SELECT * FROM expenses')
             rows = self.cursor.fetchall()
 
-            df = pd.DataFrame(rows, columns=['id', 'amount', 'category', 'date', 'description'])
+            df = pd.DataFrame(rows, columns=['번호', '금액', '카테고리', '날짜', '메모'])
+            df['금액'] = df['금액'].apply(lambda a: f"{int(round(a)):,}원")
 
             fig = plt.figure(figsize=(10, 8))
             ax = fig.add_subplot(111)

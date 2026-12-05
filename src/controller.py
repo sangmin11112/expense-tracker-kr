@@ -29,7 +29,7 @@ class ExpenseTrackerController:
         try:
             return datetime.strptime(date_str, '%Y-%m-%d').date().strftime("%Y-%m-%d")
         except ValueError:
-            raise ValueError("Date format is not valid. It should be in YYYY-MM-DD format.")
+            raise ValueError("날짜 형식이 올바르지 않습니다. YYYY-MM-DD 형식으로 입력하세요.")
 
     def add_expense(self, amount, category, date_str, description):
         """
@@ -48,10 +48,12 @@ class ExpenseTrackerController:
         try:
             # Validate inputs
             if not (amount and category and date_str):
-                raise ValueError("All fields except description are required.")
+                raise ValueError("메모를 제외한 모든 항목을 입력하세요.")
 
             # Convert amount to float (if it's not already)
             amount = float(amount)
+            if amount <= 0:
+                raise ValueError("금액은 0보다 커야 합니다.")
 
             # Validate and normalize date format
             date = self.validate_date(date_str)
@@ -65,7 +67,7 @@ class ExpenseTrackerController:
 
         except Exception as e:
             print(f"Error adding expense: {e}")
-            raise Exception("Unexpected error occurred while adding expense.")
+            raise Exception("지출을 추가하는 중 알 수 없는 오류가 발생했습니다.")
 
 
         
