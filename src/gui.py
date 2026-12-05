@@ -46,7 +46,7 @@ COLOR = {
 }
 
 PAGES = [("home", "홈"), ("expense", "지출"), ("income", "수입"), ("budget", "예산"),
-         ("report", "리포트"), ("settings", "설정")]
+         ("recurring", "고정지출"), ("report", "리포트"), ("settings", "설정")]
 
 PERIODS = ["전체 기간", "이번 달", "지난달", "최근 3개월"]
 
@@ -91,13 +91,20 @@ class ExpenseTrackerView:
         self.setup_expense_page(self.pages["expense"])
         self.setup_income_page(self.pages["income"])
         self.setup_budget_page(self.pages["budget"])
+        self.setup_recurring_page(self.pages["recurring"])
         self.setup_report_page(self.pages["report"])
         self.setup_settings_page(self.pages["settings"])
 
         # kept from the original code: keeps its own cached category list
         self.preferences = Preferences(self.root, self.controller, self.update_categories)
 
+        # record this month's fixed costs whose payment day has come
+        recorded = self.controller.apply_recurring()
         self.show_page("home")
+        if recorded:
+            lines = "\n".join(f"· {d.month}/{d.day} {name} {format_won(amount)}" for name, amount, d in recorded)
+            self.root.after(300, lambda: messagebox.showinfo("고정지출 자동 기록",
+                                                             f"고정지출 {len(recorded)}건을 기록했어요.\n\n{lines}"))
 
     # ================================================================ layout
     def setup_table_style(self):
@@ -268,7 +275,8 @@ class ExpenseTrackerView:
                 text_color=COLOR["accent"] if left >= 0 else COLOR["expense"])
             self.summary_notes["today"].configure(
                 text=f"하루 권장 {format_won(daily['per_day'])} · {daily['days_left']}일 남음\n"
-                     f"오늘 {format_won(daily['spent_today'])} 사용")
+                     f"오늘 {format_won(daily['spent_today'])} 사용"
+                     + (f" · 고정지출 예정 {format_won(daily['reserved'])} 제외" if daily['reserved'] else ""))
 
         # card 2: this month's spending against the budget
         self.summary_values["expense"].configure(text=format_won(expense))
@@ -290,6 +298,11 @@ class ExpenseTrackerView:
         # alert banners
         for widget in self.alert_box.winfo_children():
             widget.destroy()
+        for _, name, amount, _, _, paid_on, _, days in self.controller.get_upcoming_recurring():
+            banner = ctk.CTkFrame(self.alert_box, corner_radius=10, fg_color=COLOR["accent_soft"])
+            banner.pack(fill="x", pady=(10, 0))
+            ctk.CTkLabel(banner, text=f"예정  {name} {format_won(amount)}이(가) {days}일 후({paid_on.month}/{paid_on.day}) 나가요",
+                         font=font(13, "bold"), text_color=COLOR["accent"]).pack(anchor="w", padx=16, pady=8)
         for name, budget, spent, ratio in self.controller.get_budget_status():
             state = level(ratio)
             if not state:
@@ -681,6 +694,91 @@ class ExpenseTrackerView:
                          font=font(13), text_color=self.ratio_color(ratio) if level(ratio) else COLOR["muted"],
                          width=220, anchor="e").pack(side="right")
 
+    # ================================================================ fixed costs
+    def setup_recurring_page(self, page):
+        self.page_title(page, "고정지출", "월세, 관리비, 통신비처럼 매달 나가는 돈을 한 번만 등록하면 자동으로 기록해요.")
+
+        form = self.card(page, row=2, column=0)
+        inner = ctk.CTkFrame(form, fg_color="transparent")
+        inner.pack(fill="x", padx=18, pady=16)
+        self.recurring_name_entry = self.entry(inner, "이름 (예: 월세)", width=150)
+        self.recurring_name_entry.grid(row=0, column=0, padx=(0, 8))
+        self.recurring_amount_entry = self.entry(inner, "금액", width=130)
+        self.recurring_amount_entry.grid(row=0, column=1, padx=8)
+        self.recurring_category_menu = self.option(inner, self.controller.get_categories() or [""], width=120)
+        self.recurring_category_menu.grid(row=0, column=2, padx=8)
+        self.recurring_day_menu = self.option(inner, [f"매월 {d}일" for d in range(1, 32)], width=110)
+        self.recurring_day_menu.set(f"매월 {date.today().day}일")
+        self.recurring_day_menu.grid(row=0, column=3, padx=8)
+        self.primary_button(inner, "등록", self.add_recurring, width=70).grid(row=0, column=4, padx=(8, 0))
+        self.record_now_var = tk.BooleanVar(value=False)
+        ctk.CTkCheckBox(inner, text="날짜가 지났으면 이번 달 것도 지금 기록하기", variable=self.record_now_var,
+                        font=font(12), text_color=COLOR["muted"], checkbox_width=18, checkbox_height=18,
+                        corner_radius=5, fg_color=COLOR["accent"]).grid(row=1, column=0, columnspan=5,
+                                                                         sticky="w", pady=(10, 0))
+
+        list_card = self.card(page, row=3, column=0, pady=(18, 0))
+        page.grid_rowconfigure(3, weight=1)
+        header = ctk.CTkFrame(list_card, fg_color="transparent")
+        header.pack(fill="x", padx=20, pady=(16, 6))
+        ctk.CTkLabel(header, text="등록된 고정지출", font=font(16, "bold"),
+                     text_color=COLOR["text"]).pack(side="left")
+        self.recurring_total_label = ctk.CTkLabel(header, text="", font=font(13), text_color=COLOR["muted"])
+        self.recurring_total_label.pack(side="right")
+        self.recurring_list = ctk.CTkScrollableFrame(list_card, fg_color="transparent")
+        self.recurring_list.pack(fill="both", expand=True, padx=8, pady=(0, 12))
+
+    def add_recurring(self):
+        try:
+            day = int(self.recurring_day_menu.get().replace("매월", "").replace("일", "").strip())
+            self.controller.add_recurring(self.recurring_name_entry.get().strip(),
+                                          parse_amount(self.recurring_amount_entry.get()),
+                                          self.recurring_category_menu.get(), day,
+                                          self.record_now_var.get())
+        except ValueError as e:
+            messagebox.showerror("오류", str(e))
+            return
+        self.recurring_name_entry.delete(0, tk.END)
+        self.recurring_amount_entry.delete(0, tk.END)
+        self.record_now_var.set(False)
+        self.root.focus()
+        self.controller.apply_recurring()
+        self.refresh_all()
+
+    def delete_recurring(self, item_id, name):
+        if messagebox.askyesno("삭제 확인", f"'{name}' 고정지출을 삭제할까요?\n이미 기록된 지출은 그대로 남아요."):
+            self.controller.delete_recurring(item_id)
+            self.refresh_all()
+
+    def load_recurring(self):
+        for widget in self.recurring_list.winfo_children():
+            widget.destroy()
+        rows = self.controller.get_recurring_status()
+        self.recurring_total_label.configure(text=f"매달 {format_won(sum(r[2] for r in rows))}")
+        if not rows:
+            ctk.CTkLabel(self.recurring_list, text="등록된 고정지출이 없어요.", font=font(13),
+                         text_color=COLOR["muted"]).pack(anchor="w", padx=12, pady=8)
+        for item_id, name, amount, category, day, paid_on, recorded, days in rows:
+            row = ctk.CTkFrame(self.recurring_list, fg_color=COLOR["bg"], corner_radius=10)
+            row.pack(fill="x", padx=8, pady=4)
+            ctk.CTkLabel(row, text=name, font=font(14, "bold"), text_color=COLOR["text"],
+                         width=110, anchor="w").pack(side="left", padx=(14, 0), pady=10)
+            ctk.CTkLabel(row, text=f"{category} · 매월 {day}일", font=font(13),
+                         text_color=COLOR["muted"]).pack(side="left", padx=8)
+            ctk.CTkButton(row, text="삭제", width=50, height=26, corner_radius=8, font=font(12),
+                          fg_color="transparent", text_color=COLOR["muted"], hover_color=COLOR["border"],
+                          command=lambda i=item_id, n=name: self.delete_recurring(i, n)).pack(side="right", padx=8)
+            if recorded == "recorded":
+                state, color = "이번 달 기록됨", COLOR["income"]
+            elif recorded == "skipped":
+                state, color = "다음 달부터", COLOR["muted"]
+            else:
+                state, color = f"D-{days} ({paid_on.month}/{paid_on.day})", COLOR["accent"] if days > 3 else COLOR["warn"]
+            ctk.CTkLabel(row, text=state, font=font(13, "bold"), text_color=color,
+                         width=120, anchor="e").pack(side="right", padx=8)
+            ctk.CTkLabel(row, text=format_won(amount), font=font(14, "bold"), text_color=COLOR["text"],
+                         width=110, anchor="e").pack(side="right")
+
     # ================================================================ report
     def setup_report_page(self, page):
         self.page_title(page, "리포트", "지출을 그래프로 보고, 파일로 내보낼 수 있어요.")
@@ -807,17 +905,20 @@ class ExpenseTrackerView:
         if self.category_menu.get() not in categories:
             self.category_menu.set(categories[0] if categories else "")
         self.filter_category.configure(values=["전체"] + categories)
-        self.budget_category_menu.configure(values=categories or [""])
-        if self.budget_category_menu.get() not in categories:
-            self.budget_category_menu.set(categories[0] if categories else "")
+        for menu in (self.budget_category_menu, self.recurring_category_menu):
+            menu.configure(values=categories or [""])
+            if menu.get() not in categories:
+                menu.set(categories[0] if categories else "")
         self.load_categories()
 
     # ================================================================ refresh
     def refresh_all(self):
         """Redraw every page from the database after any change."""
+        self.controller.apply_recurring()  # in case the app stayed open past a payment day
         self.refresh_home()
         self.load_expenses()
         self.load_incomes()
         self.load_budgets()
+        self.load_recurring()
         self.load_categories()
         self.draw_chart()

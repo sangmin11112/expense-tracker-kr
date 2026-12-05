@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 from tkinter import filedialog
 from data import ExpenseModel
 from budget import BudgetManager, TOTAL
+from recurring import RecurringManager
 from datetime import datetime, date
 import sqlite3
 
@@ -10,6 +11,7 @@ class ExpenseTrackerController:
     def __init__(self):
         self.model = ExpenseModel()
         self.budget = BudgetManager(self.model.conn)  # new: monthly budgets
+        self.recurring = RecurringManager(self.model.conn)  # new: fixed monthly costs
         
     def validate_date(self, date_str):
         """
@@ -209,8 +211,37 @@ class ExpenseTrackerController:
     def get_budget_alerts(self):
         return self.budget.alerts()
 
-    def get_daily_allowance(self, reserved=0):
-        return self.budget.daily_allowance(reserved=reserved)
+    def get_daily_allowance(self):
+        # fixed costs that have not been paid yet this month are set aside first
+        daily = self.budget.daily_allowance(reserved=self.recurring.reserved_amount())
+        if daily is not None:
+            daily["reserved"] = self.recurring.reserved_amount()
+        return daily
+
+    # ---------- fixed monthly costs ----------
+    def add_recurring(self, name, amount, category, day, record_this_month=False):
+        if not name:
+            raise ValueError("고정지출 이름을 입력하세요.")
+        if not category:
+            raise ValueError("카테고리를 선택하세요.")
+        amount = float(amount)
+        if amount <= 0:
+            raise ValueError("금액은 0보다 커야 합니다.")
+        if not 1 <= int(day) <= 31:
+            raise ValueError("날짜는 1일부터 31일 사이여야 합니다.")
+        self.recurring.add(name, amount, category, int(day), record_this_month)
+
+    def delete_recurring(self, item_id):
+        self.recurring.delete(item_id)
+
+    def apply_recurring(self):
+        return self.recurring.apply()
+
+    def get_recurring_status(self):
+        return self.recurring.status()
+
+    def get_upcoming_recurring(self, within=3):
+        return self.recurring.upcoming(within=within)
 
     def export_to_csv(self, file_path):
         try:
