@@ -111,27 +111,29 @@ class ExpenseTrackerController:
 
     def filter_expenses(self, category, start_date, end_date, min_amount, max_amount):
         try:
+            # Each row is (amount, category, date, description)
+            AMOUNT, CATEGORY, DATE = 0, 1, 2
             expenses = self.model.get_expenses()
 
             # Filter by category
             if category and category != 'All':
-                expenses = [expense for expense in expenses if expense[2] == category]
+                expenses = [expense for expense in expenses if expense[CATEGORY] == category]
 
             # Filter by date range
             if start_date:
                 start_date = datetime.strptime(start_date, '%Y-%m-%d')
-                expenses = [expense for expense in expenses if datetime.strptime(expense[3], '%Y-%m-%d') >= start_date]
+                expenses = [expense for expense in expenses if datetime.strptime(expense[DATE], '%Y-%m-%d') >= start_date]
 
             if end_date:
                 end_date = datetime.strptime(end_date, '%Y-%m-%d')
-                expenses = [expense for expense in expenses if datetime.strptime(expense[3], '%Y-%m-%d') <= end_date]
+                expenses = [expense for expense in expenses if datetime.strptime(expense[DATE], '%Y-%m-%d') <= end_date]
 
             # Filter by amount range
             if min_amount:
-                expenses = [expense for expense in expenses if expense[1] >= float(min_amount)]
+                expenses = [expense for expense in expenses if expense[AMOUNT] >= float(min_amount)]
 
             if max_amount:
-                expenses = [expense for expense in expenses if expense[1] <= float(max_amount)]
+                expenses = [expense for expense in expenses if expense[AMOUNT] <= float(max_amount)]
 
             return expenses
         except Exception as e:

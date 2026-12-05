@@ -83,12 +83,14 @@ class ExpenseTrackerView:
         # Category filter
         ttk.Label(frame, text="Category:").grid(row=0, column=0, sticky=tk.W)
         self.filter_category_var = tk.StringVar(value="All")
-        self.filter_category_menu = ttk.OptionMenu(frame, self.filter_category_var, "All", *self.controller.get_categories())
+        # "All" must also be in the option list so it can be chosen again after picking a category
+        self.filter_category_menu = ttk.OptionMenu(frame, self.filter_category_var, "All", "All", *self.controller.get_categories())
         self.filter_category_menu.grid(row=0, column=1, sticky=(tk.W, tk.E))
 
         # Date range filter
         ttk.Label(frame, text="Date Range:").grid(row=0, column=2, sticky=tk.W)
         self.start_date_entry = DateEntry(frame, width=12, background='darkblue', foreground='white', borderwidth=2)
+        self.start_date_entry.set_date(datetime.today().replace(day=1))  # default: first day of this month
         self.start_date_entry.grid(row=0, column=3, sticky=(tk.W, tk.E))
         self.end_date_entry = DateEntry(frame, width=12, background='darkblue', foreground='white', borderwidth=2)
         self.end_date_entry.grid(row=0, column=4, sticky=(tk.W, tk.E))
@@ -318,18 +320,22 @@ class ExpenseTrackerView:
             if end_date:
                 end_date = datetime.strptime(end_date, "%Y-%m-%d").date().strftime("%Y-%m-%d")
 
+            # Amount range must be numeric if given
+            for value in (min_amount, max_amount):
+                if value:
+                    float(value)
+
             # Call controller method with formatted dates
             filtered_expenses = self.controller.filter_expenses(category, start_date, end_date, min_amount, max_amount)
 
-            # Update GUI with filtered results (assuming implementation)
+            # Show the results in the table (the original code never displayed them)
+            self.display_filtered_expenses(filtered_expenses)
 
         except ValueError as e:
-            print(f"ValueError in filter_expenses: {e}")
-            # Handle error appropriately in your GUI
+            messagebox.showerror("Error", f"Invalid filter value: {e}")
 
         except Exception as e:
-            print(f"Exception in filter_expenses: {e}")
-            # Handle unexpected errors
+            messagebox.showerror("Error", f"Error filtering expenses: {e}")
 
     def display_filtered_expenses(self, expenses):
         self.clear_filtered_tree()
