@@ -62,7 +62,7 @@ python main.py --sample   # 3개월치 가상 데이터로 둘러보기
 
 | 파일 | 구분 | 내용 |
 | --- | --- | --- |
-| `src/gui.py` | 원본 수정 | ttk 탭 화면을 customtkinter로 다시 만듦: 왼쪽 메뉴, 홈 대시보드, 밝은 테마, 그래프를 창 안에 표시 |
+| `src/gui.py` | 원본 수정 | ttk 탭 화면을 customtkinter로 다시 만듦: 왼쪽 메뉴, 홈 대시보드, [shadcn/ui](https://ui.shadcn.com) 스타일 디자인, 그래프를 창 안에 표시 |
 | `src/data.py` | 원본 수정 | 수입 테이블, 지출 수정·삭제, 영어 카테고리를 한글로 바꾸는 처리, 개인 데이터와 샘플 데이터 분리 |
 | `src/controller.py` | 원본 수정 | 새 모듈을 화면과 연결, 입력값 검사 공통화 |
 | `src/main.py` | 원본 수정 | `--sample` 실행 옵션, 일부 Mac 환경(Anaconda)에서 customtkinter가 시작하지 못하는 문제 우회 |
@@ -77,6 +77,8 @@ python main.py --sample   # 3개월치 가상 데이터로 둘러보기
 
 원본은 ttk 탭 5개로 된 작은 창에 영어로 된 입력칸만 있었습니다. 화면을 customtkinter로 새로 만들어서, 앱을 열면 이번 달 상황이 한눈에 보이도록 바꿨습니다.
 
+디자인은 웹에서 많이 쓰는 [shadcn/ui](https://ui.shadcn.com)의 zinc 테마를 따랐습니다. shadcn/ui는 React용 웹 컴포넌트라서 파이썬 GUI에 그대로 쓸 수 없기 때문에, 색상(흰 배경, 연한 회색 테두리, 검정 기본 버튼, 회색 보조 글자)과 모서리 반경(8px), 버튼·입력칸·선택 상자·탭·알림의 모양을 customtkinter 위젯으로 직접 옮겨 만들었습니다.
+
 ![첫 화면 비교](docs/screenshots/compare_main.png)
 
 ![지출 목록 비교](docs/screenshots/compare_list.png)
@@ -85,7 +87,7 @@ python main.py --sample   # 3개월치 가상 데이터로 둘러보기
 | --- | --- | --- |
 | 화면 구성 | 위쪽 탭 5개 (Add / View / Filter / Reports / Settings) | 왼쪽 메뉴 7개 (홈 / 지출 / 수입 / 예산 / 고정지출 / 리포트 / 설정) |
 | 첫 화면 | 빈 지출 입력 폼 | 홈 대시보드: 오늘 쓸 수 있는 돈, 이번 달 지출·예산 진행률, 남은 돈, 카테고리별 지출, 최근 지출, 경고 알림 |
-| 테마·글꼴 | 다크 테마(sv_ttk), 영어 | 밝은 테마, 둥근 카드와 버튼, 한글 글꼴(Mac: Apple SD Gothic Neo) |
+| 테마·글꼴 | 다크 테마(sv_ttk), 영어 | shadcn/ui zinc 스타일(흰 배경, 1px 테두리 카드, 검정 기본 버튼), 한글 글꼴(Mac: Apple SD Gothic Neo) |
 | 지출 입력·조회 | 입력, 목록, 검색이 각각 다른 탭 | 한 화면에서 입력 → 검색 → 목록 → 수정·삭제 |
 | 목록 | 처음엔 비어 있고 "Load Expenses"를 눌러야 표시, 금액 `50.0` | 바로 표시, 최신순, 금액 `8,500원`, 건수와 합계 표시 |
 | 날짜 입력 | `12/5/26` (미국식) | `2026-12-05` |

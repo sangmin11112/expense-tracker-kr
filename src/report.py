@@ -11,7 +11,8 @@ import pandas as pd
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_pdf import PdfPages
 
-ACCENT, GREY, RED, TEXT = "#3366E0", "#B8C0CC", "#E5484D", "#1F2328"
+# shadcn/ui zinc palette (primary, muted, destructive, foreground)
+ACCENT, GREY, RED, TEXT = "#18181B", "#D4D4D8", "#DC2626", "#09090B"
 
 
 def won(value):
@@ -197,7 +198,7 @@ def _summary_axes(left, right, r):
                    label="예산 페이스")
     right.set_xlim(0, r["days_in_month"])
     right.yaxis.set_major_formatter(lambda v, _: f"{int(v / 10000)}만" if v else "0")
-    right.grid(axis="y", color="#E3E6EB", linewidth=0.8)
+    right.grid(axis="y", color="#E4E4E7", linewidth=0.8)
     right.set_axisbelow(True)
     right.legend(frameon=False, fontsize=8, loc="upper left")
     right.set_title("누적 지출", loc="left", fontsize=10, color=TEXT)

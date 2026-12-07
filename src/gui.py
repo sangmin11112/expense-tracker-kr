@@ -32,21 +32,28 @@ elif sys.platform.startswith("win"):
 else:
     FONT_FAMILY = "Noto Sans CJK KR"
 
+# Colors follow the shadcn/ui "zinc" theme (https://ui.shadcn.com/themes):
+# white surfaces, 1px zinc-200 borders, near-black primary, zinc-500 secondary text.
 COLOR = {
-    "bg": "#F5F6F8",          # window background
-    "card": "#FFFFFF",        # cards and sidebar
-    "border": "#E3E6EB",
-    "text": "#1F2328",
-    "muted": "#6B7280",
-    "accent": "#3366E0",      # buttons, selected menu
-    "accent_hover": "#2852B8",
-    "accent_soft": "#E8EFFD",
-    "expense": "#E5484D",
-    "income": "#2F9E6B",
-    "warn": "#E08A00",
-    "warn_soft": "#FFF4E0",
-    "over_soft": "#FDECEC",
+    "page": "#FFFFFF",        # background
+    "sidebar": "#FAFAFA",     # sidebar
+    "bg": "#F4F4F5",          # muted / secondary surfaces (tracks, hovers, list rows)
+    "card": "#FFFFFF",        # card
+    "border": "#E4E4E7",      # border / input
+    "text": "#09090B",        # foreground
+    "muted": "#71717A",       # muted-foreground
+    "accent": "#18181B",      # primary
+    "accent_hover": "#27272A",
+    "accent_soft": "#F4F4F5", # accent (selected menu item)
+    "expense": "#DC2626",
+    "income": "#16A34A",
+    "warn": "#B45309",
+    "warn_soft": "#FFFBEB",
+    "warn_border": "#FDE68A",
+    "over_soft": "#FEF2F2",
+    "over_border": "#FECACA",
 }
+RADIUS = 8        # --radius: 0.5rem (buttons and inputs use radius - 2px)
 
 PAGES = [("home", "홈"), ("expense", "지출"), ("income", "수입"), ("budget", "예산"),
          ("recurring", "고정지출"), ("report", "리포트"), ("settings", "설정")]
@@ -70,6 +77,33 @@ def month_range(offset=0):
     return first, next_first - timedelta(days=1)
 
 
+class Select(ctk.CTkComboBox):
+    """shadcn-style <Select>: a read-only combobox drawn inside a 1px bordered frame.
+
+    CTkOptionMenu has no border, and CTkComboBox paints its arrow button over its own
+    border, so the border comes from the wrapper frame instead. grid()/pack() place the
+    wrapper, so callers use it like any other widget."""
+
+    def __init__(self, parent, values, width):
+        self.wrapper = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=RADIUS - 2,
+                                    border_width=1, border_color=COLOR["border"])
+        super().__init__(self.wrapper, values=values, width=width - 2, height=34, corner_radius=RADIUS - 3,
+                         font=font(14), dropdown_font=font(14), state="readonly", border_width=0,
+                         fg_color=COLOR["card"], button_color=COLOR["card"], button_hover_color=COLOR["bg"],
+                         text_color=COLOR["text"], dropdown_fg_color=COLOR["card"],
+                         dropdown_hover_color=COLOR["bg"], dropdown_text_color=COLOR["text"])
+        ctk.CTkComboBox.pack(self, padx=1, pady=1)
+        if values:
+            self.set(values[0])
+        self._entry.bind("<Button-1>", lambda e: self._open_dropdown_menu())  # open on click
+
+    def grid(self, **kwargs):
+        self.wrapper.grid(**kwargs)
+
+    def pack(self, **kwargs):
+        self.wrapper.pack(**kwargs)
+
+
 class ExpenseTrackerView:
     def __init__(self, root, controller):
         self.root = root
@@ -77,7 +111,7 @@ class ExpenseTrackerView:
         self.root.title("자취생 가계부")
         self.root.geometry("1040x680")
         self.root.minsize(900, 600)
-        self.root.configure(fg_color=COLOR["bg"])
+        self.root.configure(fg_color=COLOR["page"])
         self.root.grid_columnconfigure(1, weight=1)
         self.root.grid_rowconfigure(0, weight=1)
 
@@ -86,7 +120,7 @@ class ExpenseTrackerView:
 
         self.pages = {}
         for key, _ in PAGES:
-            page = ctk.CTkFrame(self.root, fg_color=COLOR["bg"], corner_radius=0)
+            page = ctk.CTkFrame(self.root, fg_color=COLOR["page"], corner_radius=0)
             page.grid_columnconfigure(0, weight=1)
             self.pages[key] = page
 
@@ -114,62 +148,75 @@ class ExpenseTrackerView:
         style = ttk.Style()
         style.theme_use("clam")
         style.configure("Treeview", background=COLOR["card"], fieldbackground=COLOR["card"],
-                        foreground=COLOR["text"], rowheight=32, borderwidth=0,
+                        foreground=COLOR["text"], rowheight=36, borderwidth=0,
                         font=(FONT_FAMILY, 13))
-        style.configure("Treeview.Heading", background=COLOR["bg"], foreground=COLOR["muted"],
-                        relief="flat", font=(FONT_FAMILY, 12, "bold"), padding=(8, 6))
+        # shadcn table header: same background as rows, muted medium-weight text
+        style.configure("Treeview.Heading", background=COLOR["card"], foreground=COLOR["muted"],
+                        relief="flat", font=(FONT_FAMILY, 12, "bold"), padding=(8, 8),
+                        bordercolor=COLOR["border"], lightcolor=COLOR["card"], darkcolor=COLOR["border"])
         style.map("Treeview", background=[("selected", COLOR["accent_soft"])],
                   foreground=[("selected", COLOR["text"])])
-        style.map("Treeview.Heading", background=[("active", COLOR["border"])])
+        style.map("Treeview.Heading", background=[("active", COLOR["bg"])])
         style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])  # no grey outer border
         # tkcalendar's DateEntry is a ttk widget: match it to the light theme
-        style.configure("DateEntry", fieldbackground=COLOR["card"], background=COLOR["bg"],
+        style.configure("DateEntry", fieldbackground=COLOR["card"], background=COLOR["card"],
                         foreground=COLOR["text"], arrowcolor=COLOR["muted"], bordercolor=COLOR["border"],
                         lightcolor=COLOR["card"], darkcolor=COLOR["card"], padding=6, arrowsize=14)
 
     def setup_sidebar(self):
-        sidebar = ctk.CTkFrame(self.root, width=190, corner_radius=0, fg_color=COLOR["card"],
+        sidebar = ctk.CTkFrame(self.root, width=210, corner_radius=0, fg_color=COLOR["sidebar"],
                                border_width=0)
         sidebar.grid(row=0, column=0, sticky="nsw")
         sidebar.grid_propagate(False)
+        # 1px right border like shadcn's sidebar
+        ctk.CTkFrame(sidebar, width=1, corner_radius=0, fg_color=COLOR["border"]).place(
+            relx=1, rely=0, relheight=1, anchor="ne")
 
-        ctk.CTkLabel(sidebar, text="자취생 가계부", font=font(20, "bold"),
-                     text_color=COLOR["text"]).pack(anchor="w", padx=22, pady=(28, 4))
-        ctk.CTkLabel(sidebar, text="이번 달도 알뜰하게", font=font(12),
-                     text_color=COLOR["muted"]).pack(anchor="w", padx=22, pady=(0, 24))
+        brand = ctk.CTkFrame(sidebar, fg_color="transparent")
+        brand.pack(fill="x", padx=14, pady=(22, 18))
+        ctk.CTkLabel(brand, text="₩", width=32, height=32, corner_radius=RADIUS, fg_color=COLOR["accent"],
+                     text_color="white", font=font(15, "bold")).pack(side="left")
+        names = ctk.CTkFrame(brand, fg_color="transparent")
+        names.pack(side="left", padx=10)
+        ctk.CTkLabel(names, text="자취생 가계부", font=font(14, "bold"), text_color=COLOR["text"],
+                     height=18).pack(anchor="w")
+        ctk.CTkLabel(names, text="이번 달도 알뜰하게", font=font(11), text_color=COLOR["muted"],
+                     height=16).pack(anchor="w")
 
+        ctk.CTkLabel(sidebar, text="메뉴", font=font(11), text_color=COLOR["muted"]).pack(
+            anchor="w", padx=22, pady=(0, 2))
         self.nav_buttons = {}
         for key, label in PAGES:
-            button = ctk.CTkButton(sidebar, text=label, anchor="w", height=40, corner_radius=10,
-                                   font=font(15), fg_color="transparent",
-                                   text_color=COLOR["muted"], hover_color=COLOR["bg"],
+            button = ctk.CTkButton(sidebar, text=label, anchor="w", height=34, corner_radius=RADIUS - 2,
+                                   font=font(14), fg_color="transparent",
+                                   text_color="#3F3F46", hover_color=COLOR["bg"],
                                    command=lambda k=key: self.show_page(k))
-            button.pack(fill="x", padx=12, pady=2)
+            button.pack(fill="x", padx=12, pady=1)
             self.nav_buttons[key] = button
 
     def show_page(self, key):
         for page in self.pages.values():
             page.grid_forget()
-        self.pages[key].grid(row=0, column=1, sticky="nsew", padx=28, pady=24)
+        self.pages[key].grid(row=0, column=1, sticky="nsew", padx=32, pady=26)
         for k, button in self.nav_buttons.items():
             selected = k == key
             button.configure(fg_color=COLOR["accent_soft"] if selected else "transparent",
-                             text_color=COLOR["accent"] if selected else COLOR["muted"],
-                             font=font(15, "bold" if selected else "normal"))
+                             text_color=COLOR["text"] if selected else "#3F3F46",
+                             font=font(14, "bold" if selected else "normal"))
         self.refresh_all()
 
     def card(self, parent, **grid):
-        frame = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=14,
+        frame = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=RADIUS + 4,
                              border_width=1, border_color=COLOR["border"])
         frame.grid(sticky="nsew", **grid)
         return frame
 
     def page_title(self, parent, title, subtitle=""):
-        ctk.CTkLabel(parent, text=title, font=font(24, "bold"),
+        ctk.CTkLabel(parent, text=title, font=font(26, "bold"),
                      text_color=COLOR["text"]).grid(row=0, column=0, sticky="w")
         if subtitle:
-            ctk.CTkLabel(parent, text=subtitle, font=font(13),
-                         text_color=COLOR["muted"]).grid(row=1, column=0, sticky="w", pady=(0, 16))
+            ctk.CTkLabel(parent, text=subtitle, font=font(14),
+                         text_color=COLOR["muted"]).grid(row=1, column=0, sticky="w", pady=(0, 18))
 
     def make_table(self, parent, columns, widths):
         holder = ctk.CTkFrame(parent, fg_color=COLOR["card"])
@@ -178,37 +225,43 @@ class ExpenseTrackerView:
             tree.heading(col, text=col)
             tree.column(col, width=width, minwidth=60,
                         anchor="e" if col == "금액" else "w")
-        scroll = ctk.CTkScrollbar(holder, command=tree.yview)
+        scroll = ctk.CTkScrollbar(holder, command=tree.yview, width=12,
+                                  button_color="#D4D4D8", button_hover_color="#A1A1AA")
         tree.configure(yscrollcommand=scroll.set)
         tree.pack(side="left", fill="both", expand=True)
         scroll.pack(side="right", fill="y")
         return holder, tree
 
     def primary_button(self, parent, text, command, width=110):
+        # shadcn <Button>: primary, h-9, rounded-md
         return ctk.CTkButton(parent, text=text, command=command, width=width, height=36,
-                             corner_radius=10, font=font(14, "bold"),
+                             corner_radius=RADIUS - 2, font=font(14, "bold"), text_color="#FAFAFA",
                              fg_color=COLOR["accent"], hover_color=COLOR["accent_hover"])
 
     def secondary_button(self, parent, text, command, width=90):
+        # shadcn <Button variant="outline">
         return ctk.CTkButton(parent, text=text, command=command, width=width, height=36,
-                             corner_radius=10, font=font(14), fg_color=COLOR["bg"],
-                             text_color=COLOR["text"], hover_color=COLOR["border"],
+                             corner_radius=RADIUS - 2, font=font(14), fg_color=COLOR["card"],
+                             text_color=COLOR["text"], hover_color=COLOR["bg"],
                              border_width=1, border_color=COLOR["border"])
 
     def entry(self, parent, placeholder, width=140):
+        # shadcn <Input>
         return ctk.CTkEntry(parent, placeholder_text=placeholder, width=width, height=36,
-                            corner_radius=10, font=font(14), border_color=COLOR["border"])
+                            corner_radius=RADIUS - 2, font=font(14), border_width=1,
+                            border_color=COLOR["border"], fg_color=COLOR["card"], text_color=COLOR["text"],
+                            placeholder_text_color=COLOR["muted"])
 
     def option(self, parent, values, width=130):
-        return ctk.CTkOptionMenu(parent, values=values, width=width, height=36, corner_radius=10,
-                                 font=font(14), dropdown_font=font(14),
-                                 fg_color=COLOR["bg"], button_color=COLOR["bg"],
-                                 button_hover_color=COLOR["border"], text_color=COLOR["text"])
+        return Select(parent, values, width)
 
     def make_date_entry(self, parent):
         return DateEntry(parent, width=11, locale="ko_KR", date_pattern="yyyy-mm-dd",
                          font=(FONT_FAMILY, 13), background=COLOR["accent"],
-                         foreground="white", borderwidth=0)
+                         foreground="white", borderwidth=0, selectbackground=COLOR["accent"],
+                         headersbackground=COLOR["card"], normalbackground=COLOR["card"],
+                         weekendbackground=COLOR["card"], othermonthbackground=COLOR["bg"],
+                         othermonthwebackground=COLOR["bg"])
 
     # ================================================================ home
     def setup_home_page(self, page):
@@ -302,10 +355,11 @@ class ExpenseTrackerView:
         for widget in self.alert_box.winfo_children():
             widget.destroy()
         for _, name, amount, _, _, paid_on, _, days in self.controller.get_upcoming_recurring():
-            banner = ctk.CTkFrame(self.alert_box, corner_radius=10, fg_color=COLOR["accent_soft"])
+            banner = ctk.CTkFrame(self.alert_box, corner_radius=RADIUS, fg_color=COLOR["card"],
+                                  border_width=1, border_color=COLOR["border"])
             banner.pack(fill="x", pady=(10, 0))
             ctk.CTkLabel(banner, text=f"예정  {name} {format_won(amount)}이(가) {days}일 후({paid_on.month}/{paid_on.day}) 나가요",
-                         font=font(13, "bold"), text_color=COLOR["accent"]).pack(anchor="w", padx=16, pady=8)
+                         font=font(13, "bold"), text_color=COLOR["text"]).pack(anchor="w", padx=16, pady=9)
         for name, budget, spent, ratio in self.controller.get_budget_status():
             state = level(ratio)
             if not state:
@@ -314,8 +368,9 @@ class ExpenseTrackerView:
             text = (f"{target}을 {ratio:.0%} 썼어요 ({format_won(spent)} / {format_won(budget)})"
                     if state == "warn" else
                     f"{target}을 {format_won(spent - budget)} 넘었어요 ({format_won(spent)} / {format_won(budget)})")
-            banner = ctk.CTkFrame(self.alert_box, corner_radius=10,
-                                  fg_color=COLOR["warn_soft"] if state == "warn" else COLOR["over_soft"])
+            banner = ctk.CTkFrame(self.alert_box, corner_radius=RADIUS, border_width=1,
+                                  fg_color=COLOR["warn_soft"] if state == "warn" else COLOR["over_soft"],
+                                  border_color=COLOR["warn_border"] if state == "warn" else COLOR["over_border"])
             banner.pack(fill="x", pady=(10, 0))
             ctk.CTkLabel(banner, text=("주의  " if state == "warn" else "초과  ") + text, font=font(13, "bold"),
                          text_color=COLOR["warn"] if state == "warn" else COLOR["expense"]).pack(
@@ -387,7 +442,7 @@ class ExpenseTrackerView:
         self.category_menu.grid(row=0, column=1, padx=8)
         self.date_entry = self.make_date_entry(inner)
         self.date_entry.grid(row=0, column=2, padx=8)
-        self.description_entry = self.entry(inner, "메모 (선택)", width=200)
+        self.description_entry = self.entry(inner, "메모 (선택)", width=160)
         self.description_entry.grid(row=0, column=3, padx=8)
         self.primary_button(inner, "지출 추가", self.add_expense).grid(row=0, column=4, padx=(8, 0))
         self.amount_entry.bind("<Return>", lambda e: self.add_expense())
@@ -586,7 +641,7 @@ class ExpenseTrackerView:
         dialog = ctk.CTkToplevel(self.root)
         dialog.title("거래내역 불러오기")
         dialog.geometry("860x560")
-        dialog.configure(fg_color=COLOR["bg"])
+        dialog.configure(fg_color=COLOR["page"])
         dialog.transient(self.root)
 
         n_out = sum(1 for i in items if i["kind"] == "지출")
@@ -596,7 +651,7 @@ class ExpenseTrackerView:
                                   "\n카테고리를 바꾸면 다음부터 그 가게는 그 카테고리로 분류돼요.",
                      font=font(12), text_color=COLOR["muted"]).pack(anchor="w", padx=20, pady=(0, 10))
 
-        table = ctk.CTkFrame(dialog, fg_color=COLOR["card"], corner_radius=12)
+        table = ctk.CTkFrame(dialog, fg_color=COLOR["card"], corner_radius=RADIUS + 4)
         table.pack(fill="both", expand=True, padx=20)
         holder, tree = self.make_table(table, ("포함", "날짜", "구분", "내용", "금액", "카테고리"),
                                        (50, 100, 60, 260, 110, 110))
@@ -671,7 +726,7 @@ class ExpenseTrackerView:
         self.income_amount_entry.grid(row=0, column=0, padx=(0, 8))
         # Combobox: pick a common source or type a new one
         self.income_source = ctk.CTkComboBox(inner, values=self.INCOME_SOURCES, width=130, height=36,
-                                             corner_radius=10, font=font(14), dropdown_font=font(14),
+                                             corner_radius=RADIUS, font=font(14), dropdown_font=font(14),
                                              border_color=COLOR["border"], button_color=COLOR["border"])
         self.income_source.set(self.INCOME_SOURCES[0])
         self.income_source.grid(row=0, column=1, padx=8)
@@ -767,7 +822,8 @@ class ExpenseTrackerView:
         page.grid_rowconfigure(3, weight=1)
         ctk.CTkLabel(status_card, text="이번 달 예산 사용 현황", font=font(16, "bold"),
                      text_color=COLOR["text"]).pack(anchor="w", padx=20, pady=(16, 6))
-        self.budget_list = ctk.CTkScrollableFrame(status_card, fg_color="transparent")
+        self.budget_list = ctk.CTkScrollableFrame(status_card, scrollbar_button_color="#D4D4D8", scrollbar_button_hover_color="#A1A1AA",
+            fg_color="transparent")
         self.budget_list.pack(fill="both", expand=True, padx=8, pady=(0, 12))
 
     def save_budget(self, category):
@@ -829,7 +885,8 @@ class ExpenseTrackerView:
         self.record_now_var = tk.BooleanVar(value=False)
         ctk.CTkCheckBox(inner, text="날짜가 지났으면 이번 달 것도 지금 기록하기", variable=self.record_now_var,
                         font=font(12), text_color=COLOR["muted"], checkbox_width=18, checkbox_height=18,
-                        corner_radius=5, fg_color=COLOR["accent"]).grid(row=1, column=0, columnspan=5,
+                        corner_radius=4, fg_color=COLOR["accent"],
+                        border_color="#A1A1AA", hover_color=COLOR["accent_hover"], border_width=1).grid(row=1, column=0, columnspan=5,
                                                                          sticky="w", pady=(10, 0))
 
         list_card = self.card(page, row=3, column=0, pady=(18, 0))
@@ -840,7 +897,8 @@ class ExpenseTrackerView:
                      text_color=COLOR["text"]).pack(side="left")
         self.recurring_total_label = ctk.CTkLabel(header, text="", font=font(13), text_color=COLOR["muted"])
         self.recurring_total_label.pack(side="right")
-        self.recurring_list = ctk.CTkScrollableFrame(list_card, fg_color="transparent")
+        self.recurring_list = ctk.CTkScrollableFrame(list_card, scrollbar_button_color="#D4D4D8", scrollbar_button_hover_color="#A1A1AA",
+            fg_color="transparent")
         self.recurring_list.pack(fill="both", expand=True, padx=8, pady=(0, 12))
 
     def add_recurring(self):
@@ -874,7 +932,8 @@ class ExpenseTrackerView:
             ctk.CTkLabel(self.recurring_list, text="등록된 고정지출이 없어요.", font=font(13),
                          text_color=COLOR["muted"]).pack(anchor="w", padx=12, pady=8)
         for item_id, name, amount, category, day, paid_on, recorded, days in rows:
-            row = ctk.CTkFrame(self.recurring_list, fg_color=COLOR["bg"], corner_radius=10)
+            row = ctk.CTkFrame(self.recurring_list, fg_color=COLOR["card"], corner_radius=RADIUS,
+                               border_width=1, border_color=COLOR["border"])
             row.pack(fill="x", padx=8, pady=4)
             ctk.CTkLabel(row, text=name, font=font(14, "bold"), text_color=COLOR["text"],
                          width=110, anchor="w").pack(side="left", padx=(14, 0), pady=10)
@@ -905,8 +964,11 @@ class ExpenseTrackerView:
         self.report_month.configure(command=lambda _: self.draw_chart())
         self.report_month.pack(side="left", padx=(0, 8))
         self.chart_switch = ctk.CTkSegmentedButton(top, values=["월간 요약", "카테고리별", "월별 추이"], font=font(14),
-                                                   height=36, selected_color=COLOR["accent"],
-                                                   selected_hover_color=COLOR["accent_hover"],
+                                                   height=36, fg_color=COLOR["bg"], selected_color=COLOR["card"],
+                                                   selected_hover_color=COLOR["card"],
+                                                   unselected_color=COLOR["bg"],
+                                                   unselected_hover_color=COLOR["border"],
+                                                   text_color=COLOR["text"], corner_radius=RADIUS,
                                                    command=lambda _: self.draw_chart())
         self.chart_switch.set("월간 요약")
         self.chart_switch.pack(side="left")
@@ -1028,15 +1090,17 @@ class ExpenseTrackerView:
         self.primary_button(add_row, "추가", self.add_new_category, width=70).pack(side="left", padx=8)
         self.new_category_entry.bind("<Return>", lambda e: self.add_new_category())
 
-        self.category_list = ctk.CTkScrollableFrame(inner, height=300, fg_color=COLOR["bg"],
-                                                    corner_radius=10)
+        self.category_list = ctk.CTkScrollableFrame(inner, scrollbar_button_color="#D4D4D8", scrollbar_button_hover_color="#A1A1AA",
+            height=300, fg_color=COLOR["card"],
+                                                    corner_radius=RADIUS)
         self.category_list.pack(fill="both", expand=True, pady=(14, 0))
 
     def load_categories(self):
         for widget in self.category_list.winfo_children():
             widget.destroy()
         for category in self.controller.get_categories():
-            row = ctk.CTkFrame(self.category_list, fg_color=COLOR["card"], corner_radius=8)
+            row = ctk.CTkFrame(self.category_list, fg_color=COLOR["card"], corner_radius=RADIUS,
+                               border_width=1, border_color=COLOR["border"])
             row.pack(fill="x", pady=3, padx=4)
             ctk.CTkLabel(row, text=category, font=font(14), text_color=COLOR["text"]).pack(
                 side="left", padx=14, pady=8)
