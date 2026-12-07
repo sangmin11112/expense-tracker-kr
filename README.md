@@ -2,7 +2,7 @@
 
 혼자 사는 대학생을 위한 데스크톱 가계부입니다. 월 예산과 아직 안 나간 고정지출(월세, 관리비, 통신비)을 반영해서 **오늘 쓸 수 있는 돈**을 알려주고, 은행 거래내역 파일을 불러와 자동으로 분류합니다.
 
-![홈 화면](docs/screenshots/home.png)
+![홈 화면](docs/images/home.png)
 
 > 2026년 2학기 UNIX시스템프로그래밍 기말 프로젝트 · 지능미디어공학과 20221103 어상민
 >
@@ -79,9 +79,9 @@ python main.py --sample   # 3개월치 가상 데이터로 둘러보기
 
 디자인은 웹에서 많이 쓰는 [shadcn/ui](https://ui.shadcn.com)의 zinc 테마를 따랐습니다. shadcn/ui는 React용 웹 컴포넌트라서 파이썬 GUI에 그대로 쓸 수 없기 때문에, 색상(흰 배경, 연한 회색 테두리, 검정 기본 버튼, 회색 보조 글자)과 모서리 반경(8px), 버튼·입력칸·선택 상자·탭·알림의 모양을 customtkinter 위젯으로 직접 옮겨 만들었습니다.
 
-![첫 화면 비교](docs/screenshots/compare_main.png)
+![첫 화면 비교](docs/images/compare_main.png)
 
-![지출 목록 비교](docs/screenshots/compare_list.png)
+![지출 목록 비교](docs/images/compare_list.png)
 
 | 항목 | 원본 | 변경 후 |
 | --- | --- | --- |
@@ -100,13 +100,13 @@ python main.py --sample   # 3개월치 가상 데이터로 둘러보기
 
 | 지출 | 예산 |
 | --- | --- |
-| ![지출](docs/screenshots/expense.png) | ![예산](docs/screenshots/budget.png) |
+| ![지출](docs/images/expense.png) | ![예산](docs/images/budget.png) |
 | **고정지출** | **리포트** |
-| ![고정지출](docs/screenshots/recurring.png) | ![리포트](docs/screenshots/report.png) |
+| ![고정지출](docs/images/recurring.png) | ![리포트](docs/images/report.png) |
 
 은행 거래내역 불러오기(국민은행 형식 예시): 출금은 지출로, 입금은 수입으로 나누고 가맹점 이름으로 카테고리를 정합니다.
 
-![거래내역 불러오기](docs/screenshots/import.png)
+![거래내역 불러오기](docs/images/import.png)
 
 ## 폴더 구조
 
@@ -126,7 +126,7 @@ expense-tracker-kr/
 ├── data/
 │   ├── sample.db       # 가상 데이터 (2026년 9월~12월)
 │   └── my_ledger.db    # 내 가계부 (처음 실행할 때 생성, git에 올리지 않음)
-├── docs/screenshots/
+├── docs/images/
 └── requirements.txt
 ```
 
